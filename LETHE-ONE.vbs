@@ -1,9 +1,8 @@
 Option Explicit
-Dim shell, fso, root, ps, cmd
+Dim shell, fso, root, cmd
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 root = fso.GetParentFolderName(WScript.ScriptFullName)
-ps = shell.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\WindowsPowerShell\v1.0\powershell.exe"
-cmd = Chr(34) & ps & Chr(34) & " -NoProfile -STA -ExecutionPolicy Bypass -WindowStyle Hidden -File " & Chr(34) & root & "\LETHE-One.ps1" & Chr(34)
 shell.CurrentDirectory = root
-shell.Run cmd, 0, False
+cmd = Chr(34) & root & "\LETHE.exe" & Chr(34)
+shell.Run cmd, 1, False

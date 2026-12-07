@@ -1,7 +1,8 @@
-﻿# LETHE ONE v0.7.2. Windows PowerShell 5.1 / WinForms. Real bidirectional traffic via sing-box API; dark theme.
+﻿# LETHE ONE v0.7.4.3 AUTO DEPLOY. Windows PowerShell 5.1 / WinForms. UDP/HTTPS paths unchanged; consistent dark Windows chrome.
 $ErrorActionPreference='Stop'
 $script:root=$PSScriptRoot
 . "$PSScriptRoot\scripts\Paths.ps1"
+. "$PSScriptRoot\scripts\Common.ps1"
 . "$PSScriptRoot\scripts\Deploy-Core.ps1"
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -35,12 +36,14 @@ $script:actionName=''
 $script:actionStarted=$null
 $script:pendingExit=$false
 $script:allowClose=$false
-$script:trayExit=$false
 $script:lastSession=''
 $script:lastRx=$null
 $script:lastTx=$null
 $script:lastSample=$null
-$script:ui=[ordered]@{ closeToTray=$false; startInTray=$false }
+$script:ui=[ordered]@{ startInTray=$false }
+# Keep the multi-resolution brand icon alive while the windows and tray use it.
+$script:appIcon=[Drawing.Icon]::new((Join-Path $script:root 'assets\lethe.ico'),32,32)
+$script:trayIcon=[Drawing.Icon]::new((Join-Path $script:root 'assets\lethe.ico'),16,16)
 
 function MkLabel([string]$text,[int]$x,[int]$y,[int]$w,[int]$h,[int]$size=10,[Drawing.Color]$color=$white,[bool]$bold=$false) {
     $a=New-Object Windows.Forms.Label
@@ -72,6 +75,43 @@ public static class LetheRound {
     public static extern bool DeleteObject(IntPtr handle);
 }
 '@ -ErrorAction Stop
+
+# Native dark Windows caption (Win10/11). Optional: failure NEVER stops the VPN or UI.
+# DWM API 20 is Windows 10 1903+, 19 is fallback for earlier releases.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class LetheDarkWindowChrome {
+    [DllImport("dwmapi.dll", PreserveSig=true)]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    public static void Enable(IntPtr handle) {
+        if (handle == IntPtr.Zero) return;
+        try {
+            int dark = 1;
+            if (DwmSetWindowAttribute(handle, 20, ref dark, 4) != 0)
+                DwmSetWindowAttribute(handle, 19, ref dark, 4);
+            // Windows 11 caption: neutral charcoal, light text (COLORREF, 0x00BBGGRR).
+            int caption = 0x00202020;
+            DwmSetWindowAttribute(handle, 35, ref caption, 4);
+            int titleText = 0x00f2f2f2;
+            DwmSetWindowAttribute(handle, 36, ref titleText, 4);
+        } catch (DllNotFoundException) { }
+          catch (EntryPointNotFoundException) { }
+    }
+}
+'@ -ErrorAction Stop
+
+function Set-LetheDarkTitleBar([Windows.Forms.Form]$window) {
+    $window.Icon=$script:appIcon
+    # Hook prior to ShowDialog/Run; the handle may be created more than once.
+    $window.Add_HandleCreated({
+        param($sender, $e)
+        try { [LetheDarkWindowChrome]::Enable($sender.Handle) } catch { }
+    })
+    if ($window.IsHandleCreated) {
+        try { [LetheDarkWindowChrome]::Enable($window.Handle) } catch { }
+    }
+}
 
 function Set-ButtonRound([Windows.Forms.Control]$control,[int]$diameter=18) {
     if ($null -eq $control -or $control.Width -lt 2) { return }
@@ -160,15 +200,33 @@ function Read-UISettings {
     try {
         $v=Read-Json $script:uiFile
         if ($v) {
-            if ($null -ne $v.closeToTray) { $script:ui.closeToTray=[bool]$v.closeToTray }
             if ($null -ne $v.startInTray) { $script:ui.startInTray=[bool]$v.startInTray }
         }
     } catch { } # malformed UI settings must not interrupt the VPN client
 }
 function Is-Active { return (Test-Path -LiteralPath $script:stateFile) }
+function Test-SessionProcess([int]$pidValue,[string]$executable,$state) {
+    # Display-only check: the unelevated UI cannot read an elevated process Path.
+    # Its name and creation time remain readable. Reject recycled PIDs outside
+    # the recorded START interval; privileged cleanup keeps its strict path checks.
+    if($pidValue -lt 1 -or -not $state){return $false}
+    $proc=Get-Process -Id $pidValue -ErrorAction SilentlyContinue
+    if(-not $proc -or $proc.ProcessName -ine [IO.Path]::GetFileNameWithoutExtension($executable)){return $false}
+    try {
+        $begin=[DateTimeOffset]::Parse([string]$state.startedAt,[Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+        $end=[DateTimeOffset]::Parse([string]$state.stageSince,[Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+        $created=$proc.StartTime.ToUniversalTime()
+        if($created -lt $begin -or $created -gt $end){return $false}
+        $image=''
+        try {$image=[string]$proc.Path} catch {}
+        if($image -and [IO.Path]::GetFullPath($image) -ine [IO.Path]::GetFullPath($executable)){return $false}
+        return $true
+    } catch {return $false}
+}
 function Show-LETHE {
+    $form.ShowInTaskbar=$true
     $form.Show(); $form.WindowState=[Windows.Forms.FormWindowState]::Normal
-    $form.ShowInTaskbar=$true; $form.Activate()
+    $form.Activate()
 }
 function Hide-LETHE {
     $form.Hide(); $form.ShowInTaskbar=$false
@@ -185,10 +243,10 @@ function Start-LETHE-Action([string]$action) {
     $entry=Join-Path $script:root 'LETHE.exe'
     $args='--action '+$action
     try {
-        $script:actionProc=Start-Process -FilePath $entry -Verb RunAs -WorkingDirectory $script:root -ArgumentList $args -PassThru -ErrorAction Stop
+        $script:actionProc=Start-Process -FilePath $entry -Verb RunAs -WindowStyle Hidden -WorkingDirectory $script:root -ArgumentList $args -PassThru -ErrorAction Stop
         $script:actionName=$action
         $script:actionStarted=Get-Date
-        $script:feedback.Text=if($action -eq 'stop'){'Останавливаю движки и восстанавливаю сеть...'}else{'Подключаюсь к VPS...'}
+        $script:feedback.Text=if($action -eq 'stop'){'Отключаю VPN и восстанавливаю сеть...'}else{'Подключаю VPN...'}
         $connect.Enabled=$false; $disconnect.Enabled=$false
         return $true
     } catch {
@@ -230,10 +288,10 @@ function Poll-Action {
     try { $result=Read-Json $script:actionFile } catch {}
     $success=($code -eq 0 -and $result -and $result.action -eq $verb -and $result.success)
     if (-not $success) {
-        $script:feedback.Text='Ошибка операции '+$verb+'. Нажмите «Логи» справа.'
+        $script:feedback.Text=if($verb -eq 'stop'){'Не удалось отключить VPN. Подробности — «Логи».'}else{'Не удалось подключить VPN. Подробности — «Логи».'}
         if($verb -eq 'start' -and $result -and $result.info){Msg ([string]$result.info+"`n`nЭтап: "+[string]$result.stage+"`nПодробности — кнопка «Логи».") 'LETHE: подключение не выполнено'}
         if ($script:pendingExit) {
-            $script:pendingExit=$false; $script:trayExit=$false
+            $script:pendingExit=$false
             Show-LETHE
             Msg 'Автоматическая остановка не завершена. LETHE оставлен открытым, чтобы не скрыть проблему с сетевыми маршрутами. Используйте ОТКЛЮЧИТЬ или EMERGENCY-STOP.cmd.' 'LETHE: откат не подтверждён'
         }
@@ -350,18 +408,19 @@ function Refresh-Traffic($state) {
 
 Read-UISettings
 $form=New-Object Windows.Forms.Form
-$form.Text='LETHE | 0.7.2'
-$form.ClientSize=New-Object Drawing.Size(712,626)
+$form.Text='LETHE | 0.7.4.3'
+$form.ClientSize=New-Object Drawing.Size(712,698)
 $form.BackColor=$bg; $form.StartPosition='CenterScreen'
 $form.MaximizeBox=$false; $form.FormBorderStyle='FixedSingle'
+Set-LetheDarkTitleBar $form
 $headerBox=New-Object Windows.Forms.PictureBox
 $headerBox.Location=New-Object Drawing.Point(24,14)
-$headerBox.Size=New-Object Drawing.Size(664,150)
+$headerBox.Size=New-Object Drawing.Size(664,222)
 $headerBox.BackColor=$bg
-$headerBox.SizeMode=[Windows.Forms.PictureBoxSizeMode]::StretchImage
+$headerBox.SizeMode=[Windows.Forms.PictureBoxSizeMode]::Zoom
 $form.Controls.Add($headerBox)
 $statusPanel=New-Object Windows.Forms.Panel
-$statusPanel.Location=New-Object Drawing.Point(24,178); $statusPanel.Size=New-Object Drawing.Size(664,126)
+$statusPanel.Location=New-Object Drawing.Point(24,250); $statusPanel.Size=New-Object Drawing.Size(664,126)
 $statusPanel.BackColor=$panel; $form.Controls.Add($statusPanel)
 $script:statusTitle=MkLabel 'НЕ ПОДКЛЮЧЕНО' 24 16 610 38 21 $red $true
 $statusPanel.Controls.Add($script:statusTitle)
@@ -369,7 +428,7 @@ $script:statusDetail=MkLabel 'Готов к запуску.' 24 64 608 44 10 $mu
 $statusPanel.Controls.Add($script:statusDetail)
 
 $trafficPanel=New-Object Windows.Forms.Panel
-$trafficPanel.Location=New-Object Drawing.Point(24,313); $trafficPanel.Size=New-Object Drawing.Size(664,136)
+$trafficPanel.Location=New-Object Drawing.Point(24,385); $trafficPanel.Size=New-Object Drawing.Size(664,136)
 $trafficPanel.BackColor=$panel; $form.Controls.Add($trafficPanel)
 $trafficPanel.Controls.Add((MkLabel 'ПОТОКИ ЛЕТЫ  •  ТЕКУЩИЙ СЕАНС' 24 12 610 21 10 $white $true))
 $trafficPanel.Controls.Add((MkLabel 'ВХОДЯЩИЙ ПОТОК' 24 42 280 20 9 $muted))
@@ -383,21 +442,23 @@ $trafficPanel.Controls.Add($script:downloadTotal);$trafficPanel.Controls.Add($sc
 $script:trafficNote=New-Object Windows.Forms.Label
 $script:trafficNote.Visible=$false
 
-$connect=MkBtn 'ПОДКЛЮЧИТЬ' 24 465 319 45 ([Drawing.Color]::FromArgb(20,123,111))
-$disconnect=MkBtn 'ОТКЛЮЧИТЬ' 369 465 319 45 ([Drawing.Color]::FromArgb(129,57,70))
+$connect=MkBtn 'ПОДКЛЮЧИТЬ' 24 537 319 45 ([Drawing.Color]::FromArgb(20,123,111))
+$disconnect=MkBtn 'ОТКЛЮЧИТЬ' 369 537 319 45 ([Drawing.Color]::FromArgb(129,57,70))
 $form.Controls.Add($connect); $form.Controls.Add($disconnect)
-$settings=MkBtn 'НАСТРОЙКИ' 24 522 319 43
-$deployBtn=MkBtn 'ДЕПЛОЙ' 369 522 319 43
+$settings=MkBtn 'НАСТРОЙКИ' 24 594 319 43
+$deployBtn=MkBtn 'ДЕПЛОЙ' 369 594 319 43
 $form.Controls.AddRange(@($settings,$deployBtn))
 $script:feedback=New-Object Windows.Forms.Label
 $script:feedback.Visible=$true
-$script:feedback.Location=[Drawing.Point]::new(24,574)
-$script:feedback.Size=[Drawing.Size]::new(516,40)
+$script:feedback.Location=[Drawing.Point]::new(24,646)
+$script:feedback.Size=[Drawing.Size]::new(386,40)
 $script:feedback.ForeColor=$muted
 $script:feedback.Font=[Drawing.Font]::new('Segoe UI',9)
 $form.Controls.Add($script:feedback)
 $script:feedback.BackColor=[Drawing.Color]::Transparent
-$logsBtn=MkBtn 'ЛОГИ' 560 574 128 36;$form.Controls.Add($logsBtn)
+$logsBtn=MkBtn 'ЛОГИ' 420 646 128 36;$form.Controls.Add($logsBtn)
+$exitBtn=MkBtn 'ВЫХОД' 560 646 128 36;$form.Controls.Add($exitBtn)
+$exitBtn.Add_Click({ Request-ApplicationExit })
 $logsBtn.Add_Click({
     $logFolder=Join-Path $LetheData 'logs'
     try{
@@ -408,10 +469,12 @@ $logsBtn.Add_Click({
 })
 
 $script:tray=New-Object Windows.Forms.NotifyIcon
-$script:tray.Icon=[Drawing.SystemIcons]::Application
+$script:tray.Icon=$script:trayIcon
 $script:tray.Text='LETHE ONE VPN'
 $script:tray.Visible=$true
 $menu=New-Object Windows.Forms.ContextMenuStrip
+$menu.BackColor=[Drawing.Color]::FromArgb(32,32,32)
+$menu.ForeColor=[Drawing.Color]::FromArgb(240,240,240)
 $showMenu=$menu.Items.Add('Показать LETHE')
 $stopMenu=$menu.Items.Add('Отключить VPN')
 $exitMenu=$menu.Items.Add('Выход с отключением')
@@ -419,9 +482,11 @@ $script:tray.ContextMenuStrip=$menu
 $script:tray.Add_DoubleClick({ Show-LETHE })
 $showMenu.Add_Click({ Show-LETHE })
 $stopMenu.Add_Click({ [void](Start-LETHE-Action 'stop') })
-$exitMenu.Add_Click({ $script:trayExit=$true; Request-ApplicationExit })
+$exitMenu.Add_Click({ Request-ApplicationExit })
 $connect.Add_Click({
-    if (Is-Active) { Msg 'Сеанс уже существует. Сначала нажмите ОТКЛЮЧИТЬ.' 'LETHE'; return }
+    try { $existing=Read-Json $script:stateFile }
+    catch { Msg 'Не удалось прочитать состояние VPN. Откройте «Логи» для диагностики.' 'LETHE'; return }
+    if ($existing -and -not (Test-LethePreviousBoot $existing)) { Msg 'Сначала отключите текущее подключение кнопкой ОТКЛЮЧИТЬ.' 'LETHE'; return }
     [void](Start-LETHE-Action 'start')
 })
 $disconnect.Add_Click({ if (Is-Active) { [void](Start-LETHE-Action 'stop') } else { $script:feedback.Text='LETHE уже отключён.' } })
@@ -433,8 +498,9 @@ $form.Add_FormClosing({
     if ($script:allowClose) { return }
     if ($e.CloseReason -eq [Windows.Forms.CloseReason]::WindowsShutDown) { return }
     $e.Cancel=$true
-    if ($script:ui.closeToTray -and -not $script:trayExit) { Hide-LETHE; return }
-    Request-ApplicationExit
+    # Closing the main window preserves the current VPN session in the tray.
+    # Full exit is explicit in the tray menu and still restores network routes.
+    Hide-LETHE
 })
 $timer=New-Object Windows.Forms.Timer
 $timer.Interval=2200
@@ -442,25 +508,34 @@ $timer.Add_Tick({
     try {
         Poll-Action
         $state=Read-Json $script:stateFile
-        if ($state -and $state.connected) {
-            $naiveAlive=($null -ne (Get-Process -Id ([int]$state.naivePid) -ErrorAction SilentlyContinue))
-            $tunAlive=($null -ne (Get-Process -Id ([int]$state.enginePid) -ErrorAction SilentlyContinue))
+        if ($state -and (Test-LethePreviousBoot $state)) {
+            $script:statusTitle.Text='НЕ ПОДКЛЮЧЕНО'; $script:statusTitle.ForeColor=$red
+            $script:statusDetail.Text='Windows была перезапущена. Предыдущее подключение завершено.'+[Environment]::NewLine+'Нажмите ПОДКЛЮЧИТЬ — старый сеанс будет очищен автоматически.'
+            Refresh-Traffic $null
+        } elseif ($state -and $state.connected) {
+            $isUdp=($state.PSObject.Properties['mode'] -and [string]$state.mode -eq 'udp-h3')
+            $naiveAlive=if($isUdp){$true}else{Test-SessionProcess ([int]$state.naivePid) $Naive $state}
+            $tunAlive=Test-SessionProcess ([int]$state.enginePid) $SingBox $state
             if ($naiveAlive -and $tunAlive) {
                 $script:statusTitle.Text='ПОДКЛЮЧЕНО'; $script:statusTitle.ForeColor=$teal
             } else {
-                $script:statusTitle.Text='ПРОВЕРЬТЕ ДВИЖКИ'; $script:statusTitle.ForeColor=$red
+                $script:statusTitle.Text='VPN ПРЕРВАН'; $script:statusTitle.ForeColor=$red
+                if(-not $script:actionProc){$script:feedback.Text='Нажмите ОТКЛЮЧИТЬ, затем ПОДКЛЮЧИТЬ.'}
             }
             $uptime=''
             try {
                 $elapsed=(Get-Date)-([datetime]::Parse([string]$state.startedAt))
                 if ($elapsed.TotalSeconds -ge 0) { $uptime='  |  Сеанс: '+('{0:hh\:mm\:ss}' -f $elapsed) }
             } catch {}
+            $transportLabel=if($isUdp){'UDP / HTTP3 (эксперимент)'}else{'HTTPS / TCP'}
+            $pidLabel=if($isUdp){'QUIC: sing-box PID: '+$state.enginePid}else{'Naive PID: '+$state.naivePid+'  |  sing-box PID: '+$state.enginePid}
             $script:statusDetail.Text='VPS: '+$state.vpsIp+'  |  Выход: '+$state.exitIp+[Environment]::NewLine+
-                'Naive PID: '+$state.naivePid+'  |  sing-box PID: '+$state.enginePid+$uptime
+                $transportLabel+'  |  '+$pidLabel+$uptime
             Refresh-Traffic $state
         } elseif ($state) {
             $script:statusTitle.Text='ПОДКЛЮЧЕНИЕ / ВОССТАНОВЛЕНИЕ'; $script:statusTitle.ForeColor=[Drawing.Color]::Orange
-            $script:statusDetail.Text='Этап: '+$state.stage+[Environment]::NewLine+'Naive PID: '+$state.naivePid+'  |  sing-box PID: '+$state.enginePid
+            $phaseEngines=if($state.PSObject.Properties['mode'] -and $state.mode -eq 'udp-h3'){'QUIC sing-box PID: '+$state.enginePid}else{'Naive PID: '+$state.naivePid+'  |  sing-box PID: '+$state.enginePid}
+            $script:statusDetail.Text='Этап: '+$state.stage+[Environment]::NewLine+$phaseEngines
             Refresh-Traffic $null
         } else {
             $script:statusTitle.Text='НЕ ПОДКЛЮЧЕНО'; $script:statusTitle.ForeColor=$red
@@ -484,3 +559,4 @@ if ($script:ui.startInTray) {
     $form.Add_Shown({ Hide-LETHE })
 }
 [Windows.Forms.Application]::Run($form)
+$script:trayIcon.Dispose(); $script:appIcon.Dispose()

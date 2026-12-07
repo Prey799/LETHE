@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -15,8 +15,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("LETHE ONE")]
 [assembly: AssemblyProduct("LETHE ONE VPN")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8", FrameworkDisplayName=".NET Framework 4.8")]
-[assembly: AssemblyVersion("0.7.2.0")]
-[assembly: AssemblyFileVersion("0.7.2.0")]
+[assembly: AssemblyVersion("0.7.4.3")]
+[assembly: AssemblyFileVersion("0.7.4.3")]
 namespace Lethe {
     // Windows GUI executable; the Windows PowerShell engine runs in-process.
     internal static class App {
@@ -75,7 +75,7 @@ namespace Lethe {
         readonly Guid id = Guid.NewGuid(); readonly SilentUI ui = new SilentUI(); public int ExitCode;
         public override Guid InstanceId { get { return id; } }
         public override string Name { get { return "LETHE"; } }
-        public override Version Version { get { return new Version(0, 7, 2); } }
+        public override Version Version { get { return new Version(0, 7, 4, 3); } }
         public override PSHostUserInterface UI { get { return ui; } }
         public override CultureInfo CurrentCulture { get { return CultureInfo.CurrentCulture; } }
         public override CultureInfo CurrentUICulture { get { return CultureInfo.CurrentUICulture; } }

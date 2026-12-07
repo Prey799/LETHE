@@ -1,0 +1,24 @@
+LETHE Android 1.0.0 — local validation, 2026-10-26
+
+PASS — Android release build (AGP9.4 / Gradle9.6 / JBR25).
+PASS — 24 JUnit tests:13 SSH deployment,9 encrypted profile/validation,
+       2 Robolectric UI smoke tests on Android16/API36.
+PASS — Android lint:0 errors.
+PASS — APK v2 signature verification, release debuggable flag absent.
+PASS — ZIP/native-library alignment suitable for16KB page devices.
+PASS — all3 ARM64 ELF LOAD segments align16384 (Naive, HEV, sing-box).
+PASS — package app.lethe.android, version1.0.0/code1, minAPI29,targetAPI35.
+PASS — generated config tests and sing-box check on a synthetic profile.
+PASS — .NET DPAPI export to Java AES/HMAC import interoperability (synthetic data).
+PASS — original Windows profile exported locally as ciphertext;
+       key kept separately from APK and source archive.
+PASS — source archive excludes personal bootstrap, signing keys, build caches.
+
+No physical phone was connected. Native execution on the phone, real TUN routing,
+VPN traffic, Android Keystore round trip on hardware, background battery behavior
+and real SSH operations remain to be checked on the user's device.
+No actual installation/deletion on the user's VPS was performed during this task.
+
+Debug UI tests use a synthetic encrypted profile in src/debug/assets; the release
+uses src/main/assets/bootstrap.lethe. The personal release bootstrap is excluded
+from the source archive; tools/Export-WindowsProfile.ps1 recreates it locally.

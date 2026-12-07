@@ -1,0 +1,19 @@
+{
+  "abi": "arm64-v8a",
+  "minimumAndroidApi": 29,
+  "elfLoadPageAlignment": 16384,
+  "files": {
+    "app/libs/hev-socks5-tunnel.aar": "ab6c581e6157680cfe5687ee7bbdcf95405c006c2db3701879ec44b9e5f83836",
+    "app/src/main/jniLibs/arm64-v8a/libnaive.so": "23f950b4a813a63456070a7780001658da21e059b352f5a441ae8e66e5c97a74",
+    "app/src/main/jniLibs/arm64-v8a/libsingbox.so": "5aba33c8ec90297a363c534f6db2cfcd99272595ded4105ad56cace1a81367f9"
+  },
+  "customSingBox": {
+    "version": "1.14.4-lethe",
+    "source": "https://github.com/SagerNet/sing-box/archive/refs/tags/v1.14.4.tar.gz",
+    "sourceSha256": "0958ccd23b1ea9a141d715d15478b1e040fd04bcca19d8ff5529636b1b753e18",
+    "go": "go1.27.3",
+    "ndk": "r28c",
+    "tags": "with_quic",
+    "buildScript": "native/Build-SingBox-Android.sh"
+  }
+}

@@ -1,10 +1,18 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Test-Cleanup.ps1')
 & (Join-Path $PSScriptRoot 'Test-SettingsPersistence.ps1')
 & (Join-Path $PSScriptRoot 'Test-DependencyBindings.ps1')
+& (Join-Path $PSScriptRoot 'Test-DownloadedDllLoad.ps1')
+& (Join-Path $PSScriptRoot 'Test-DarkUi.ps1')
+& (Join-Path $PSScriptRoot 'Test-TrayBehavior.ps1')
+& (Join-Path $PSScriptRoot 'Test-StaleSession.ps1')
+& (Join-Path $PSScriptRoot 'Test-RecoveryUi.ps1')
+& (Join-Path $PSScriptRoot 'Test-DeploymentMenu.ps1')
 & (Join-Path $PSScriptRoot 'Test-DeployDiagnostics.ps1')
 & (Join-Path $PSScriptRoot 'Test-ConnectionGate.ps1')
 & (Join-Path $PSScriptRoot 'Test-ActionReport.ps1')
+& (Join-Path $PSScriptRoot 'Test-UdpExperimental.ps1')
 foreach($file in Get-ChildItem $root -Filter '*.ps1' -Recurse){
     $tokens=$null;$errors=$null
     [void][Management.Automation.Language.Parser]::ParseFile($file.FullName,[ref]$tokens,[ref]$errors)
@@ -39,13 +47,13 @@ $engine=[Lethe.NativeProcess]::Start((Join-Path $root 'engine\sing-box.exe'),'ve
 if(-not $engine.WaitForExit(10000) -or $engine.ExitCode -ne 0){throw 'Hidden engine launch failed'}
 $engine.Dispose()
 if((Get-Item (Join-Path $testAppData 'engine-out.txt')).Length -eq 0){throw 'Hidden engine log was not written'}
-$native=Start-Process -FilePath (Join-Path $root 'LETHE.exe') -ArgumentList '--action status' -PassThru -Wait
+$native=Start-Process -FilePath (Join-Path $root 'LETHE.exe') -ArgumentList '--action status' -WindowStyle Hidden -PassThru -Wait
 if($native.ExitCode -ne 0){throw 'Native embedded host did not start. See app-startup.log in the temporary data directory.'}
 $result=Get-Content (Join-Path $testAppData 'LETHE-One\runtime\last-action.json') -Raw | ConvertFrom-Json
 if(-not $result.success -or $result.action -ne 'status'){throw 'Native status operation failed'}
 } finally {
  $env:LOCALAPPDATA=$previousAppData
- if(Test-Path -LiteralPath $testAppData){Remove-Item -LiteralPath $testAppData -Recurse -Force}
+ Remove-LetheTestDirectory $testAppData
 }
 Write-Host 'PASS: syntax, package files, sing-box config, profile validation, SSH/UI library load, native embedded host.'
 exit 0

@@ -1,0 +1,44 @@
+{
+  "checked_on": "2026-12-07",
+  "original_release_date": "2026-10-26",
+  "min_sdk": 29,
+  "abi": "arm64-v8a",
+  "signing_certificate_sha256": "88bdb9ae56f064ebd4990e13c40a65825ab3d3e3ef6fdd0346c03eb5062dd1bf",
+  "apk_signature_v2_verified": true,
+  "owner": {
+    "package": "app.lethe.android",
+    "version": "1.0.0",
+    "profile_import_apk": {
+      "filename": "LETHE-Android-1.0.0-profile-import.apk",
+      "size": 27186099,
+      "sha256": "3ca3095278d1fdaac60f1e4d1ef03bd0f6da83dd391c258daf6029b46d9195fd"
+    },
+    "original_personal_apk_sha256": "a19c845c7f809350d62e9d4488e0c3cae17ac0284431b95f09b779e612ee130f",
+    "entries_removed": [
+      "assets/bootstrap.lethe"
+    ],
+    "other_changed_entries": [],
+    "unit_tests": {
+      "tests": 24,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0
+    },
+    "lint_release_pass": true,
+    "zipalign_16k_pass": true
+  },
+  "friend": {
+    "package": "app.lethe.friend",
+    "version": "1.1.0",
+    "original_personal_apk_sha256": "b9e268b17d6e346bd639dea10267209ce601e4426cefe9e76d7f86ab3ec58b53",
+    "published_source_base_url": "https://vpn.example.invalid",
+    "unit_tests": {
+      "tests": 15,
+      "errors": 0,
+      "failures": 0,
+      "skipped": 0
+    },
+    "lint_release_pass": true
+  },
+  "on_device_vpn_test": "not performed during archive verification"
+}

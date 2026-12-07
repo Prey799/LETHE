@@ -1,5 +1,6 @@
 ﻿. "$PSScriptRoot\Paths.ps1"
 . "$PSScriptRoot\Profile.ps1"
+. "$PSScriptRoot\Udp-Profile.ps1"
 $DeploySettingsPath=Join-Path $LetheData 'deploy-settings.json'
 $DeploySecretPath=Join-Path $LetheData 'deploy-secrets.dpapi'
 function Read-DeploySettings {
@@ -42,7 +43,7 @@ function Get-DeployConfigKey {
     $sha=[Security.Cryptography.SHA256]::Create()
     try {
         $value=''
-        foreach($p in @((Join-Path $LetheData 'settings.json'),$DeploySettingsPath,$DeploySecretPath,$EncryptedProfilePath)) {
+        foreach($p in @((Join-Path $LetheData 'settings.json'),$DeploySettingsPath,$DeploySecretPath,$EncryptedProfilePath,$UdpProfilePath)) {
             if(Test-Path -LiteralPath $p){$value += [IO.File]::ReadAllText($p)}
             $value += "`n"
         }

@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Test-Cleanup.ps1')
 . (Join-Path $root 'scripts/Storage.ps1')
 $previousAppData=$env:LOCALAPPDATA
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('LETHE-save-test-'+[guid]::NewGuid().ToString('N'))
@@ -17,7 +18,7 @@ try {
     if(-not $failed -or [IO.File]::ReadAllText($target) -cne 'third'){throw 'Failed replacement did not preserve saved data'}
     . (Join-Path $root 'scripts/Profile.ps1')
     $url=ConvertTo-ProxyUrl 'vpn.example.net' 'test@example' 'a:b/@% test'
-    $uri=[Uri]$url;$parts=$uri.UserInfo.Split(@(':'),2)
+    $uri=[Uri]$url;$parts=$uri.UserInfo.Split([char[]]@(':'),2)
     if([Uri]::UnescapeDataString($parts[0]) -cne 'test@example' -or [Uri]::UnescapeDataString($parts[1]) -cne 'a:b/@% test'){throw 'Manual credential encoding failed'}
     Validate-ProxyUrl $url 'vpn.example.net'
     Write-Host 'PASS: first/repeated atomic saves, failed replacement preserves data, manual credential encoding.'
@@ -34,5 +35,5 @@ try {
     }else{Write-Host 'SKIP: Windows DPAPI/ACL round trip (requires Windows).'}
 }finally{
     $env:LOCALAPPDATA=$previousAppData
-    if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Recurse -Force}
+    Remove-LetheTestDirectory $temp
 }

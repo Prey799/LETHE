@@ -1,0 +1,17 @@
+[
+  {
+    "Name": "hev-socks5-tunnel.aar",
+    "Url": "https://github.com/heiher/hev-socks5-tunnel/releases/download/2.19.3/hev-socks5-tunnel.aar",
+    "Hash": "ab6c581e6157680cfe5687ee7bbdcf95405c006c2db3701879ec44b9e5f83836"
+  },
+  {
+    "Name": "sing-box-1.14.4-android-arm64.tar.gz",
+    "Url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-android-arm64.tar.gz",
+    "Hash": "fb3a6c5197f4044f82c8fd75e01ce14c28b6abdd4c3df84bb987d41a962a320f"
+  },
+  {
+    "Name": "naiveproxy-plugin-v154.0.8037.49-5-arm64-v8a.apk",
+    "Url": "https://github.com/klzgrad/naiveproxy/releases/download/v154.0.8037.49-5/naiveproxy-plugin-v154.0.8037.49-5-arm64-v8a.apk",
+    "Hash": "3a532e6894d87c1fca5c527d3598892627829c76cb5b75ed831555f384841bd0"
+  }
+]

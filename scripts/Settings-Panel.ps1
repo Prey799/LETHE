@@ -8,6 +8,7 @@
     $d=New-Object Windows.Forms.Form;$d.Text='LETHE — Настройки';$d.ClientSize=[Drawing.Size]::new(822,$settingsHeight)
     $d.BackColor=$bg;$d.StartPosition='CenterParent';$d.FormBorderStyle='FixedDialog';$d.MaximizeBox=$false;$d.MinimizeBox=$false
     $d.AutoScaleMode=[Windows.Forms.AutoScaleMode]::Dpi
+    Set-LetheDarkTitleBar $d
     $d.Controls.Add((MkLabel 'Настройки' 20 14 760 35 23 $white $true))
     $d.Controls.Add((MkLabel 'Адреса и доступы сгруппированы по назначению. Наведите курсор на поле или подпись — появится пояснение.' 20 51 780 35 9 $muted))
     $tips=New-Object Windows.Forms.ToolTip;$tips.InitialDelay=300;$tips.ReshowDelay=100;$tips.AutoPopDelay=30000;$tips.ShowAlways=$true
@@ -28,7 +29,7 @@
     }
     $vps=Card '01  VPS и SSH — управление сервером' 0 390
     $caddy=Card '02  Caddy — сайт и подключение VPN' 406 618
-    $app=Card '03  Приложение — сеть Windows и окно' 1040 330
+    $app=Card '03  Приложение — сеть Windows, транспорт и окно' 1040 536
     $nav1=MkBtn 'VPS И SSH' 20 90 186 34;$nav2=MkBtn 'CADDY / АДРЕСА' 218 90 186 34;$navAccess=MkBtn 'ДОСТУП VPN' 416 90 186 34;$nav3=MkBtn 'ПРИЛОЖЕНИЕ' 614 90 188 34
     $d.Controls.AddRange(@($nav1,$nav2,$navAccess,$nav3))
     $nav1.Add_Click({$scroll.AutoScrollPosition=[Drawing.Point]::new(0,0)})
@@ -55,7 +56,7 @@
     $fingerprint.ReadOnly=$true
     $resetKey=MkBtn 'СБРОСИТЬ' 610 329 130 42;$vps.Controls.Add($resetKey);Hint $resetKey 'Сбросьте доверие, если переустановили VPS. При следующей проверке нужно снова сверить ключ с консолью хостинга.'
     $resetKey.Add_Click({if([Windows.Forms.MessageBox]::Show($d,'При следующем соединении потребуется заново проверить ключ VPS. Сбросить сохранённый отпечаток?','Ключ VPS','YesNo','Question','Button2') -eq 'Yes'){$fingerprint.Text=''}})
-    $domain=Field $caddy 'Домен Caddy' ([string]$cur.vpsDomain) 18 52 408 'Имя HTTPS-сайта и адрес подключения VPN, например 089070.duckdns.org. Его DNS A-запись должна указывать на IP входа ниже. Не вводите https:// или путь.'
+    $domain=Field $caddy 'Домен Caddy' ([string]$cur.vpsDomain) 18 52 408 'Имя HTTPS-сайта и адрес подключения VPN, например vpn.example.com. Его DNS A-запись должна указывать на IP входа ниже. Не вводите https:// или путь.'
     $email=Field $caddy 'Email для сертификата' ([string]$dep.email) 442 52 298 'Используется при установке нового Caddy для получения TLS-сертификата. Это контактный адрес, не логин VPN. Для подключения к уже работающему серверу заполнять его не требуется.'
     $caddy.Controls.Add((MkLabel 'IP входа — куда подключается VPN  ⓘ' 18 135 350 22 9 $muted))
     $caddy.Controls.Add((MkLabel 'IP выхода — что увидят сайты  ⓘ' 390 135 350 22 9 $muted))
@@ -93,10 +94,11 @@
     $import.Add_Click({$fd=New-Object Windows.Forms.OpenFileDialog;$fd.Filter='Профиль NaiveProxy|*.json;*.zip';try{if($fd.ShowDialog($d) -eq 'OK'){$raw=Read-ImportJson $fd.FileName;$url=Find-ProxyUrlInObject ($raw | ConvertFrom-Json);if(-not $url){throw 'profile'};Accept-Profile $url}}catch{Msg 'В файле не найден корректный HTTPS-профиль NaiveProxy.'}finally{$fd.Dispose()}})
     $manual.Add_Click({
         $pd=New-Object Windows.Forms.Form;$pd.Text='Доступ VPN — действующие логин и пароль';$pd.ClientSize=[Drawing.Size]::new(650,310);$pd.BackColor=$bg;$pd.StartPosition='CenterParent';$pd.FormBorderStyle='FixedDialog';$pd.MaximizeBox=$false;$pd.MinimizeBox=$false
+        Set-LetheDarkTitleBar $pd
         $pd.Controls.Add((MkLabel 'Данные VPN на вашем VPS. Не используйте пароль SSH или токен DuckDNS.' 18 12 614 42 10 $muted))
         $vpnUser=Field $pd 'Логин VPN' '' 18 62 614 'Имя пользователя NaiveProxy из действующего профиля.'
         $vpnPassword=Field $pd 'Пароль VPN' '' 18 148 614 'Действующий пароль NaiveProxy. Изменение здесь не меняет пароль на сервере.' $true
-        if($profileLine.Text){try{$u=[Uri]$profileLine.Text.Trim();Validate-ProxyUrl $profileLine.Text.Trim() $u.Host;$parts=$u.UserInfo.Split(@(':'),2);$vpnUser.Text=[Uri]::UnescapeDataString($parts[0]);$vpnPassword.Text=[Uri]::UnescapeDataString($parts[1])}catch{}}
+        if($profileLine.Text){try{$u=[Uri]$profileLine.Text.Trim();Validate-ProxyUrl $profileLine.Text.Trim() $u.Host;$parts=$u.UserInfo.Split([char[]]@(':'),2);$vpnUser.Text=[Uri]::UnescapeDataString($parts[0]);$vpnPassword.Text=[Uri]::UnescapeDataString($parts[1])}catch{}}
         $ok=MkBtn 'ПРИНЯТЬ' 337 250 295 42;$no=MkBtn 'ОТМЕНА' 18 250 295 42;$no.DialogResult='Cancel';$pd.Controls.AddRange(@($ok,$no));$pd.AcceptButton=$ok;$pd.CancelButton=$no
         $ok.Add_Click({try{$url=ConvertTo-ProxyUrl $domain.Text.Trim() $vpnUser.Text.Trim() $vpnPassword.Text;Accept-Profile $url;$pd.DialogResult='OK';$pd.Close()}catch{Msg 'Укажите домен Caddy, логин и пароль VPN. Пароль не должен быть пустым.'}})
         try{[void]$pd.ShowDialog($d)}finally{$vpnUser.Text='';$vpnPassword.Text='';$pd.Dispose()}
@@ -110,12 +112,19 @@
         }
     })
     $iface=Field $app 'Физический интерфейс Windows' ([string]$cur.physicalInterface) 18 52 352 'Оставьте пустым для автоматического выбора Ethernet/Wi-Fi. Используется для связи с VPS вне виртуального туннеля, чтобы не возникла петля маршрутизации.'
-    $socks=Field $app 'Локальный SOCKS5-порт' ([string]$cur.socksPort) 386 52 354 'Порт внутри этого компьютера, обычно 1080. Его используют компоненты LETHE. Открывать этот порт на VPS или роутере не нужно.'
+    $socks=Field $app 'Локальный SOCKS5-порт' ([string]$cur.socksPort) 386 52 354 'Локальный порт SOCKS5 исходного HTTPS/TCP режима (обычно 1080). В экспериментальном UDP используется собственный канал QUIC; открывать этот порт на VPS не нужно.'
     $mtu=Field $app 'MTU туннеля' ([string]$cur.tunMtu) 18 139 352 'Максимальный размер пакета виртуального адаптера. Для текущей настройки оставьте 1400. Допустимо 1280–9000.'
     $fails=Field $app 'Ошибок до отключения' ([string]$cur.healthFailLimit) 386 139 354 'Количество подряд неудачных проверок связи до отключения и восстановления обычной сети Windows. Это не kill switch. Допустимо 2–20.'
-    $trayCheck=New-Object Windows.Forms.CheckBox;$trayCheck.Text='Крестик X — свернуть в трей';$trayCheck.Location=[Drawing.Point]::new(18,239);$trayCheck.Size=[Drawing.Size]::new(720,28);$trayCheck.ForeColor=$white;$trayCheck.Checked=[bool]$script:ui.closeToTray;$app.Controls.Add($trayCheck)
-    $startCheck=New-Object Windows.Forms.CheckBox;$startCheck.Text='При запуске скрывать окно в трей';$startCheck.Location=[Drawing.Point]::new(18,279);$startCheck.Size=[Drawing.Size]::new(720,28);$startCheck.ForeColor=$white;$startCheck.Checked=[bool]$script:ui.startInTray;$app.Controls.Add($startCheck)
-    Hint $trayCheck 'Окно скроется возле часов, подключение продолжит работать. Для полного выхода используйте меню значка LETHE.'
+    $labelTransport=MkLabel 'Транспорт VPN (экспериментальный UDP не заменяет HTTPS)  ⓘ' 18 223 724 24 9 $muted;$app.Controls.Add($labelTransport)
+    $transport=Choice $app @('HTTPS / TCP — рабочий NaiveProxy','QUIC / UDP — эксперимент HTTP/3') 18 251 724 'Выбор применяется при следующем подключении. По умолчанию работает HTTPS/TCP. Кнопка «Установить сервер» во вкладке «Деплой» устанавливает HTTPS/TCP и UDP вместе.'
+    $transport.SelectedIndex=if([string]$cur.transportMode -eq 'udp-h3'){1}else{0}
+    $app.Controls.Add((MkLabel 'Порт экспериментального QUIC  ⓘ' 18 299 355 24 9 $muted))
+    $udpPortChoice=Choice $app @('UDP 443 (рекомендуется)','UDP 8443 (альтернативный)') 18 327 355 'Порт должен совпадать на клиенте и сервере. Выберите его до установки сервера. Сохранение другого порта здесь само по себе не меняет уже работающую UDP-службу на VPS.'
+    $udpPortChoice.SelectedIndex=if([int]$cur.udpPort -eq 8443){1}else{0}
+    $udpInfo=MkLabel "UDP работает как отдельная служба на VPS. Маскировка: реальный HTTP/3 с TLS 1.3. `nНе гарантирует прохождения DPI, блокирующего весь QUIC/UDP." 388 299 350 88 9 $muted;$app.Controls.Add($udpInfo)
+    $app.Controls.Add((MkLabel 'Изменение транспорта: отключите VPN, сохраните настройки, затем подключитесь.' 18 388 724 27 9 $teal))
+    $app.Controls.Add((MkLabel 'Крестик скрывает окно в трей. Для полного выхода используйте меню значка LETHE.' 18 430 724 43 9 $muted))
+    $startCheck=New-Object Windows.Forms.CheckBox;$startCheck.Text='При запуске скрывать окно в трей';$startCheck.Location=[Drawing.Point]::new(18,481);$startCheck.Size=[Drawing.Size]::new(720,28);$startCheck.ForeColor=$white;$startCheck.Checked=[bool]$script:ui.startInTray;$app.Controls.Add($startCheck)
     Hint $startCheck 'После запуска LETHE окно сразу скроется. Откройте его двойным щелчком по значку возле часов.'
     $save=MkBtn 'СОХРАНИТЬ' 424 ($settingsHeight-54) 378 42;$cancel=MkBtn 'ОТМЕНА' 20 ($settingsHeight-54) 378 42;$d.Controls.AddRange(@($save,$cancel));$d.CancelButton=$cancel
     $cancel.Add_Click({$d.Close()})
@@ -124,6 +133,8 @@
             if((Is-Active) -or $script:actionProc -or $script:deployProc){throw 'Дождитесь завершения операции.'}
             $data=[ordered]@{};foreach($p in $cur.PSObject.Properties){$data[$p.Name]=$p.Value}
             $data.vpsDomain=$domain.Text.Trim().ToLowerInvariant();$data.physicalInterface=$iface.Text.Trim()
+            $data.transportMode=if($transport.SelectedIndex -eq 1){'udp-h3'}else{'https'}
+            $data.udpPort=if($udpPortChoice.SelectedIndex -eq 1){8443}else{443}
             if($data.vpsDomain.Length -gt 253 -or $data.vpsDomain -notmatch '^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$'){throw 'Укажите домен Caddy без https:// и пути.'}
             $data.vpsIp=if($entryMode.SelectedIndex -eq 0){$sshHost.Text.Trim()}else{$entryIp.Text.Trim()}
             $data.exitIp=switch($exitMode.SelectedIndex){0{$data.vpsIp}1{$sshHost.Text.Trim()}2{$exitIp.Text.Trim()}}
@@ -153,9 +164,9 @@
                 Write-JsonAtomic (Join-Path $LetheData 'settings.json') $data
                 Write-JsonAtomic $DeploySettingsPath $ds
                 Save-DeploySecrets ([ordered]@{sshPassword=$sshPassword.Text;keyPassphrase=$keyPass.Text})
-                Write-JsonAtomic $script:uiFile ([ordered]@{closeToTray=$trayCheck.Checked;startInTray=$startCheck.Checked})
+                Write-JsonAtomic $script:uiFile ([ordered]@{startInTray=$startCheck.Checked})
             }catch{foreach($p in $paths){if($null -ne $before[$p]){[IO.File]::WriteAllBytes($p,$before[$p])}elseif(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p -Force}};throw}
-            $script:ui.closeToTray=$trayCheck.Checked;$script:ui.startInTray=$startCheck.Checked;$script:feedback.Text='Настройки сохранены.';$d.Close()
+            $script:ui.startInTray=$startCheck.Checked;$script:feedback.Text='Настройки сохранены.';$d.Close()
         }catch{Msg $_.Exception.Message 'Настройки не сохранены'}
     })
     try{[void]$d.ShowDialog($form)}finally{$ctx.url='';$profileLine.Text='';$sshPassword.Text='';$keyPass.Text='';$tips.Dispose();$d.Dispose()}

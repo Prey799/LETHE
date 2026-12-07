@@ -51,7 +51,13 @@ namespace Lethe {
                 var cmd=new System.Text.StringBuilder("\""+file+"\" "+arguments);
                 if(!CreateProcessW(file,cmd,IntPtr.Zero,IntPtr.Zero,true,0x08000000,IntPtr.Zero,directory,ref si,out pi))
                     throw new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error());
-                return System.Diagnostics.Process.GetProcessById(pi.pid);
+                var process=System.Diagnostics.Process.GetProcessById(pi.pid);
+                try {
+                    // Retain a managed handle before closing CreateProcess's handle below.
+                    // Otherwise a short-lived child can lose its observable exit code.
+                    IntPtr retainedHandle=process.Handle;
+                    return process;
+                } catch { process.Dispose(); throw; }
             } finally {
                 foreach(IntPtr h in new[] {input,outHandle,errHandle,pi.thread,pi.process}) if(h!=IntPtr.Zero && h!=new IntPtr(-1))CloseHandle(h);
             }

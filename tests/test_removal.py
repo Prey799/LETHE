@@ -71,12 +71,12 @@ class RemovalTests(unittest.TestCase):
             self.users[name]=SimpleNamespace(pw_name=name,pw_uid=900+i,pw_gid=900+i,pw_dir='/var/lib/'+name,pw_shell='/usr/sbin/nologin')
             self.groups[name]=SimpleNamespace(gr_mem=[],gr_gid=900+i)
         if kind=='lethe':
-            self.put('/etc/lethe/manifest.json',json.dumps(dict(product='LETHE',domain='vpn.example.net',vpsIp='89.208.96.163')))
+            self.put('/etc/lethe/manifest.json',json.dumps(dict(product='LETHE',domain='vpn.example.net',vpsIp='93.184.216.34')))
             self.put('/etc/lethe/config.json','{"secret":"must-never-appear"}')
             self.put('/etc/lethe/egress.nft','table ip lethe_v060 { }'); self.nft=True
         else:
             self.put('/opt/https-tunnel-lab/PROJECT','HTTPS Tunnel Lab\n')
-            self.put('/etc/https-tunnel-lab/lab.json',json.dumps(dict(domain='vpn.example.net',experiment_ip='89.208.96.163')))
+            self.put('/etc/https-tunnel-lab/lab.json',json.dumps(dict(domain='vpn.example.net',experiment_ip='93.184.216.34')))
         self.put('/etc/ssh/sshd_config','keep SSH');self.put('/opt/unrelated/data','keep other software')
     def plan(self):return r.prepare(d.removal_api())[1]
     def execute(self, plan=None):

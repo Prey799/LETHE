@@ -426,19 +426,40 @@ def main():
             lock = stack.enter_context(open(name, 'a'))
             try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError: raise DeployError('На VPS уже выполняется операция с сервером. Дождитесь завершения.')
-        if action == 'status': result = status()
+        if action == 'status':
+            result = status()
+            # Read-only sidecar status. Never changes the installed Caddy state.
+            try:
+                from udp_sidecar import status as udp_status
+                state = udp_status()
+                result['udpInstalled'] = bool(state['udpInstalled'])
+                result['udpRunning'] = bool(state.get('udpRunning', False))
+                result['udpPort'] = state.get('udpPort', 443)
+                result['udpStatus'] = state['status']
+            except (ImportError, OSError, KeyError, ValueError):
+                result['udpInstalled'] = False
+                result['udpStatus'] = 'udp_unknown'
         elif action == 'install':
             request = Path(sys.argv[2])
             try: c = json.loads(request.read_text())
             finally: request.unlink(missing_ok=True)
             result = install(c)
         elif action == 'remove-plan':
+            from udp_sidecar import status as udp_status
+            if udp_status()['status'] != 'udp_absent':
+                raise DeployError('Сначала отдельно удалите экспериментальный UDP. TCP/Caddy сохранён.')
             _, result = removal.prepare(removal_api())
         elif action == 'remove':
+            from udp_sidecar import status as udp_status
+            if udp_status()['status'] != 'udp_absent':
+                raise DeployError('Сначала удалите экспериментальный UDP; удаление TCP-сервера остановлено.')
             request = Path(sys.argv[2])
             try: c = json.loads(request.read_text())
             finally: request.unlink(missing_ok=True)
             result = removal.remove(removal_api(), c)
+            if result.get('status') == 'removed':
+                from firewall_manager import forget as forget_firewall
+                forget_firewall('tcp')
         else: raise DeployError('Неизвестное действие.')
         emit('result', **result)
 

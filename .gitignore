@@ -11,7 +11,11 @@ deploy-settings.json
 *.key
 id_rsa*
 id_ed25519*
-
-# Собранные файлы хранятся в Releases
+*.p12
+*.jks
+*.keystore
+*signing.properties
+local.properties
+*.aesgcm
 *.exe
 *.dll

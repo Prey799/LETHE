@@ -1,5 +1,6 @@
 ﻿$ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Test-Cleanup.ps1')
 $temp=Join-Path ([IO.Path]::GetTempPath()) ('LETHE-report-test-'+[guid]::NewGuid().ToString('N'))
 $oldAppData=$env:LOCALAPPDATA
 try{
@@ -19,9 +20,9 @@ catch{$_.Exception.Data['LetheStage']='naive-proxy-verification';throw}
     if($report.success -or $report.stage -ne 'naive-proxy-verification' -or $report.info -notmatch 'Synthetic failure'){throw 'Failure detail or stage missing from report'}
     $log=Get-Content (Join-Path $env:LOCALAPPDATA ('LETHE-One/logs/'+$report.log)) -Raw
     if($report.info.Contains('REPORT-SECRET') -or $log.Contains('REPORT-SECRET')){throw 'URL secret leaked into diagnostics'}
-    if($log -notmatch 'LETHE v0.7.2'){throw 'Wrong version in log'}
+    if($log -notmatch 'LETHE v0\.7\.4\.3'){throw 'Wrong version in log'}
     Write-Host 'PASS: failed action exit, persisted stage/detail, redacted URL credentials, current log version.'
 }finally{
     $env:LOCALAPPDATA=$oldAppData
-    if(Test-Path -LiteralPath $temp){Remove-Item -LiteralPath $temp -Recurse -Force}
+    Remove-LetheTestDirectory $temp
 }

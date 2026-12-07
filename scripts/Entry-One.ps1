@@ -16,7 +16,7 @@ $locked=$false
 try {
     try{$locked=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$locked=$true}
     if (-not $locked) { throw 'Another LETHE action is still running. Wait for it to finish.' }
-    ('LETHE v0.7.2 / '+$Action.ToUpper()) | Out-File -LiteralPath $logFile -Encoding UTF8 -Width 4096
+    ('LETHE v0.7.4.3 / '+$Action.ToUpper()) | Out-File -LiteralPath $logFile -Encoding UTF8 -Width 4096
     # Stream redirection works with the embedded host; no console/transcript host is required.
     & {
         if ($Action -eq 'start') { & (Join-Path $PSScriptRoot '02-Start-One.ps1') }

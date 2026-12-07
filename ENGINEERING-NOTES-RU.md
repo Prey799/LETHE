@@ -1,3 +1,11 @@
+# LETHE 0.7.4 — инженерные изменения: Auto Deploy
+
+Новый рабочий код: `server/autodeploy.py`, `server/firewall_manager.py`, кнопка `auto-install` в `scripts/Deployment-Panel.ps1` и обработчик в `scripts/Deploy-Worker.ps1`. Базовое Windows-ядро 0.7.2 и движки не заменялись. Для чистого Debian/Ubuntu применяются зависимости и развёртывание Caddy/UDP; на распознанном рабочем LETHE TCP повторно не устанавливается. Правила Panda/nftables/UFW адресно ограничены и учитываются по собственной метке. Нестандартные конфигурации должны приводить к остановке, а не к отключению чужого firewall.
+
+Тесты и ограничения: `docs/TEST-RESULTS.txt` и `docs/AUTO-DEPLOY-RU.md`.
+
+---
+
 # LETHE 0.7.2 — инженерные изменения
 
 ## Настройки

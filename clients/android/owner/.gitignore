@@ -1,0 +1,17 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.p12
+*signing.properties
+*.lethe
+
+# Deployment-local materials
+/app/src/main/assets/bootstrap.lethe
+*.p12
+*.jks
+*signing.properties
+/profile-key.txt
+!app/src/debug/assets/bootstrap.lethe
+!app/src/test/resources/profile-fixture.lethe

@@ -26,11 +26,40 @@ function Read-Settings {
     if (-not [Net.IPAddress]::TryParse([string]$c.exitIp,[ref]$ip) -or $ip.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) { throw 'Invalid exitIp' }
     if ([int]$c.tunMtu -lt 1280 -or [int]$c.tunMtu -gt 9000) { throw 'tunMtu must be 1280..9000' }
     if ([int]$c.healthFailLimit -lt 2 -or [int]$c.healthFailLimit -gt 20) { throw 'healthFailLimit must be 2..20' }
+    # Older settings.json is always interpreted as the original safe HTTPS mode.
+    if(-not $c.PSObject.Properties['transportMode']){
+        $c | Add-Member NoteProperty transportMode 'https'
+    }
+    if(-not $c.PSObject.Properties['udpPort']){
+        $c | Add-Member NoteProperty udpPort 443
+    }
+    if([string]$c.transportMode -notin @('https','udp-h3')){throw 'Invalid transportMode'}
+    if([int]$c.udpPort -notin @(443,8443)){throw 'UDP port must be 443 or 8443'}
     return $c
 }
 function Read-State {
     if (Test-Path -LiteralPath $StateFile) { return (Get-Content -LiteralPath $StateFile -Raw -Encoding UTF8 | ConvertFrom-Json) }
     return $null
+}
+function Test-LethePreviousBoot($state) {
+    # Legacy state files already contain startedAt. A PID and an ActiveStore
+    # route recorded before this Windows boot cannot identify current ownership.
+    if (-not $state -or [string]::IsNullOrWhiteSpace([string]$state.startedAt)) { return $false }
+    $started=[DateTimeOffset]::MinValue
+    if (-not [DateTimeOffset]::TryParse([string]$state.startedAt,[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$started)) { return $false }
+    if (-not $script:letheBootReadAttempted) {
+        $script:letheBootReadAttempted=$true
+        $script:letheBootUtc=$null
+        try {
+            $boot=(Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
+            if ($boot -is [DateTime] -and $boot -gt [DateTime]::MinValue) {
+                $script:letheBootUtc=$boot.ToUniversalTime()
+            }
+        } catch { }
+    }
+    # Unknown boot time must retain the existing conservative cleanup behavior.
+    if ($null -eq $script:letheBootUtc) { return $false }
+    return ($started.UtcDateTime -lt $script:letheBootUtc)
 }
 function Write-State($state) {
     New-Item -ItemType Directory -Force -Path $Runtime | Out-Null
@@ -170,6 +199,16 @@ function Stop-OwnNaive($s) {
         if (Get-Process -Id ([int]$s.naivePid) -ErrorAction SilentlyContinue) { throw 'naive.exe did not exit in 12 seconds' }
     }
 }
+function Stop-OwnUdpProbe($s) {
+    if (-not $s -or [int]$s.udpProbePid -lt 1) { return }
+    $probeId=[int]$s.udpProbePid
+    if (-not (Get-Process -Id $probeId -ErrorAction SilentlyContinue)) { return }
+    if (-not (Test-ManagedProcess $probeId $SingBox)) { throw 'UDP preflight PID mismatch; refusing to kill foreign process' }
+    Stop-Process -Id $probeId -Force -ErrorAction Stop
+    try { Wait-Process -Id $probeId -Timeout 12 -ErrorAction Stop } catch {
+        if (Get-Process -Id $probeId -ErrorAction SilentlyContinue) { throw 'UDP preflight did not stop' }
+    }
+}
 function Stop-OwnEngine($s) {
     if (-not $s -or -not $s.enginePid) { return }
     $p=Get-Process -Id ([int]$s.enginePid) -ErrorAction SilentlyContinue
@@ -192,13 +231,13 @@ function Test-GuardianIdentity($cim,[bool]$native) {
     return ([string]$cim.CommandLine -match ('(?i)-File\s+"?'+[regex]::Escape($expected)+'"?\s*$'))
 }
 function Stop-OwnGuardian($s) {
-    if (-not $s -or -not $s.PSObject.Properties['guardianPid'] -or [int]$s.guardianPid -lt 1) { return }
+    if (-not $s -or [int]$s.guardianPid -lt 1) { return }
     $guardId=[int]$s.guardianPid
     if ($guardId -eq $PID) { return } # Guardian can call Cleanup-LETHE itself.
     $proc=Get-Process -Id $guardId -ErrorAction SilentlyContinue
     if (-not $proc) { return }
     $cim=Get-CimInstance Win32_Process -Filter ("ProcessId = $guardId") -ErrorAction Stop
-    $native=$s.PSObject.Properties['guardianMode'] -and $s.guardianMode -eq 'native'
+    $native=([string]$s.guardianMode -eq 'native')
     if (-not (Test-GuardianIdentity $cim ([bool]$native))) {
         throw 'Guardian PID does not match managed script. Refusing to stop another process.'
     }
@@ -210,10 +249,17 @@ function Stop-OwnGuardian($s) {
 function Cleanup-LETHE($s) {
     if (-not $s) { Write-Host 'No active LETHE state.'; return }
     $issues=New-Object System.Collections.Generic.List[string]
-    try { Stop-OwnGuardian $s } catch { $issues.Add("Stop guardian: $_") }
-    try { Stop-OwnEngine $s } catch { $issues.Add("Stop sing-box: $_") }
-    try { Stop-OwnNaive $s } catch { $issues.Add("Stop naive: $_") }
-    try { Remove-OwnRoute $s } catch { $issues.Add("Remove route: $_") }
+    if (Test-LethePreviousBoot $s) {
+        # Windows may have reused every saved PID. The old ActiveStore /32 was
+        # also removed by reboot; a matching route now may belong to another app.
+        Write-Host '[RECOVER] Previous Windows boot: ignoring expired process and route ownership.'
+    } else {
+        try { Stop-OwnGuardian $s } catch { $issues.Add("Stop guardian: $_") }
+        try { Stop-OwnEngine $s } catch { $issues.Add("Stop sing-box: $_") }
+        try { Stop-OwnUdpProbe $s } catch { $issues.Add("Stop UDP preflight: $_") }
+        try { Stop-OwnNaive $s } catch { $issues.Add("Stop naive: $_") }
+        try { Remove-OwnRoute $s } catch { $issues.Add("Remove route: $_") }
+    }
     if (Test-Path -LiteralPath $NaiveConfig) {
         try { Remove-Item -LiteralPath $NaiveConfig -Force -ErrorAction Stop } catch { $issues.Add('Delete ephemeral Naive configuration') }
     }
@@ -239,6 +285,12 @@ function Cleanup-LETHE($s) {
         Write-Host 'PARTIAL ROLLBACK! state.json kept for recovery:' -ForegroundColor Red
         foreach($issue in $issues){ Write-Host $issue -ForegroundColor Red }
         throw 'Rollback incomplete. Do not delete state.json; run STOP after resolving the error.'
+    }
+    # In H3 mode tun.json and the SOCKS preflight contain transient credentials.
+    if([string]$s.mode -eq 'udp-h3'){
+        foreach($secretFile in @($ConfigFile,(Join-Path $Runtime 'udp-probe.secret.json'))){
+            if(Test-Path -LiteralPath $secretFile){Remove-Item -LiteralPath $secretFile -Force -ErrorAction Stop}
+        }
     }
     if (Test-Path -LiteralPath $StateFile) { Remove-Item -LiteralPath $StateFile -Force -ErrorAction Stop }
     Write-Host 'Managed LETHE engines and own route stopped.' -ForegroundColor Green

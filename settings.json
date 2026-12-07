@@ -1,9 +1,11 @@
 {
-  "vpsIp": "89.208.96.163",
-  "vpsDomain": "089070.duckdns.org",
-  "exitIp": "185.203.4.24",
-  "physicalInterface": "Ethernet",
+  "vpsIp": "198.51.100.10",
+  "vpsDomain": "vpn.example.com",
+  "exitIp": "198.51.100.10",
+  "physicalInterface": "",
   "socksPort": 1080,
   "tunMtu": 1400,
-  "healthFailLimit": 5
+  "healthFailLimit": 5,
+  "transportMode": "https",
+  "udpPort": 443
 }

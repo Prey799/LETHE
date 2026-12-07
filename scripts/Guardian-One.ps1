@@ -7,7 +7,8 @@ while ($true) {
     try {
         $s=Read-State
         if (-not (Test-ManagedProcess ([int]$s.enginePid) $SingBox)) { throw 'sing-box missing' }
-        if (-not (Test-ManagedProcess ([int]$s.naivePid) $Naive)) { throw 'naive missing' }
+        $isUdp=($s.PSObject.Properties['mode'] -and [string]$s.mode -eq 'udp-h3')
+        if (-not $isUdp -and -not (Test-ManagedProcess ([int]$s.naivePid) $Naive)) { throw 'naive missing' }
         $c=Read-Settings
         $ip=Get-ExitIP
         if ($ip -ne [string]$c.exitIp) { throw 'Wrong or missing exit IP' }

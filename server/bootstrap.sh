@@ -6,7 +6,10 @@ stage="$2"
 case "$stage" in /tmp/lethe-*) ;; *) exit 2;; esac
 if command -v python3 >/dev/null 2>&1; then
     if [ "$action" = install ]; then exec python3 "$stage/deploy.py" install "$stage/request.json"; fi
+    if [ "$action" = auto-install ]; then exec python3 "$stage/autodeploy.py" install "$stage/request.json"; fi
     if [ "$action" = remove ]; then exec python3 "$stage/deploy.py" remove "$stage/request.json"; fi
+    if [ "$action" = udp-install ]; then exec python3 "$stage/udp_sidecar.py" install "$stage/request.json"; fi
+    if [ "$action" = udp-remove ]; then exec python3 "$stage/udp_sidecar.py" remove; fi
     case "$action" in status|remove-plan) exec python3 "$stage/deploy.py" "$action";; *) exit 2;; esac
 fi
 case "$action" in remove|remove-plan)
@@ -33,7 +36,7 @@ if [ "$action" = status ]; then
     fi
     exit 0
 fi
-[ "$action" = install ] || exit 2
+[ "$action" = install ] || [ "$action" = auto-install ] || exit 2
 . /etc/os-release
 case "$ID:$VERSION_ID" in debian:12|debian:13|ubuntu:22.04|ubuntu:24.04) ;; *) exit 43;; esac
 [ "$(uname -m)" = x86_64 ] || exit 44
@@ -41,4 +44,5 @@ printf '%s\n' '{"event":"progress","message":"Устанавливаю Python3 �
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o DPkg::Lock::Timeout=120 update >/dev/null 2>&1
 apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends python3 ca-certificates >/dev/null 2>&1
+if [ "$action" = auto-install ]; then exec python3 "$stage/autodeploy.py" install "$stage/request.json"; fi
 exec python3 "$stage/deploy.py" install "$stage/request.json"

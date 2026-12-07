@@ -1,0 +1,47 @@
+LETHE friend Android 1.1.0 — offline build verification
+Date: 2026-10-26
+
+Release identity
+- applicationId: app.lethe.friend
+- versionCode: 2; versionName: 1.1.0; launcher label: LETHE
+- ARM64 only; minimum Android 10/API 29; target API 35; compile API 37.0
+- Release APK: app/build/outputs/apk/release/app-release.apk
+- Size: 20,928,634 bytes
+- SHA-256: b9e268b17d6e346bd639dea10267209ce601e4426cefe9e76d7f86ab3ec58b53
+
+Build and tests
+- BUILD-APK.ps1 with the existing private release signing directory: PASS.
+- :app:testDebugUnitTest, :app:lintRelease, :app:assembleRelease: PASS.
+- ActivationClientTest: 9 tests, 0 failures/errors.
+  Covers profile field allowlist, required activation, endpoint restrictions,
+  foreign server rejection, invalid access tokens, UDP validation, bounded responses,
+  and identity comparison before discarding a saved activation.
+- ActivationStoreTest: 4 tests, 0 failures/errors, Robolectric Android 16/API 36.
+  Covers device identity persistence/recovery, corrupted-profile recovery,
+  and rejection of a mismatched device before any HTTP request.
+- FriendActivityTest: 2 tests, 0 failures/errors, Robolectric Android 16/API 36.
+  Covers activation before connection, eight-digit input including leading zero,
+  and exactly one visible connect/disconnect control after activation.
+  No Settings, Deploy, profile-import or profile-unlock controls exist in the UI.
+- Lint: 0 errors, 7 warnings (tool/dependency update suggestions, Chrome OS ABI,
+  obsolete API checks, target SDK age, and one text internationalization warning).
+
+Release audit
+- apksigner verification: PASS, APK Signature Scheme v2, one signer.
+- zipalign -c -P 16 4: PASS.
+- tools/Verify-ClientPackage.py: PASS.
+- All three packaged native binaries match the recorded source hashes.
+- Every ELF LOAD segment in HEV, NaiveProxy and sing-box aligns to 16,384 bytes.
+- APK assets contain only public activation configuration and third-party licenses.
+- No bootstrap profile, owner credentials, deployment scripts, Deploy service,
+  Deploy manager, SSH transport, JSch or BouncyCastle classes are packaged.
+- Source contains no personal profile, profile key, signing keystore, signing
+  password file, Windows profile exporter, or server deployment assets.
+
+Limits of these results
+- Tests use synthetic profiles and no live activation code or real VPN connection.
+- Robolectric UI coverage is not a physical Realme C63 or Android emulator test.
+- AndroidKeyStore encryption and native VPN traffic require validation on a device.
+- Online activation requires the corresponding HTTPS access service to be deployed.
+- Backend test/deployment results are separate from this Android build report.
+- The PC administrator application is outside this release.

@@ -1,0 +1,76 @@
+plugins { id 'com.android.application' }
+
+def signingFilePath = providers.gradleProperty('letheSigningFile').orNull
+def releaseKey = new Properties()
+if (signingFilePath != null) {
+    file(signingFilePath).withInputStream { releaseKey.load(it) }
+}
+
+android {
+    namespace = 'app.lethe.android'
+    compileSdk { version = release(37) { minorApiLevel = 0 } }
+    buildToolsVersion = '36.0.0'
+    defaultConfig {
+        applicationId = 'app.lethe.friend'
+        minSdk = 29
+        targetSdk = 35
+        versionCode = 2
+        versionName = '1.1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    signingConfigs {
+        if (signingFilePath != null) {
+            release {
+                storeFile = file(releaseKey.getProperty('storeFile'))
+                storePassword = releaseKey.getProperty('storePassword')
+                keyAlias = releaseKey.getProperty('keyAlias')
+                keyPassword = releaseKey.getProperty('keyPassword')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (signingFilePath != null) signingConfig = signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            keepDebugSymbols += ['**/libnaive.so', '**/libsingbox.so']
+        }
+        resources {
+            excludes += ['META-INF/versions/**', 'META-INF/LICENSE*', 'META-INF/NOTICE*']
+        }
+    }
+    lint { abortOnError = true }
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                jvmArgs += [
+                    '--add-opens=java.base/java.lang=ALL-UNNAMED',
+                    '--add-opens=java.base/java.util=ALL-UNNAMED',
+                    '--add-opens=java.base/java.io=ALL-UNNAMED',
+                    '--add-opens=java.base/java.net=ALL-UNNAMED',
+                    '--add-opens=java.base/java.security=ALL-UNNAMED',
+                    '--add-opens=java.base/java.text=ALL-UNNAMED',
+                    '--add-opens=java.base/jdk.internal.access=ALL-UNNAMED',
+                    '--add-opens=java.desktop/java.awt.font=ALL-UNNAMED',
+                    '--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED'
+                ]
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation files('libs/hev-socks5-tunnel.aar')
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20250107'
+    testImplementation 'org.robolectric:robolectric:4.17'
+}

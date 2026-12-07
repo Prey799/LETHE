@@ -1,8 +1,17 @@
-﻿param([ValidateSet('status','install','remove-plan','remove')][string]$Action='status',[Parameter(Mandatory=$true)][string]$JobId,[string]$PlanToken='',[string]$ConfirmDomain='')
+﻿param([ValidateSet('status','install','remove-plan','remove','udp-install','udp-remove','auto-install')][string]$Action='status',[Parameter(Mandatory=$true)][string]$JobId,[string]$PlanToken='',[string]$ConfirmDomain='')
 $ErrorActionPreference='Stop'
+if($JobId -notmatch '^[a-f0-9]{32}$'){exit 2}
+# The optional UDP action is passed only by the same CLR host used for all TCP operations.
+# Match it to the random job ID; it cannot change normal TCP deploy actions.
+$udpActionHint=[Environment]::GetEnvironmentVariable('LETHE_ONE_UDP_DEPLOY_ACTION','Process')
+[Environment]::SetEnvironmentVariable('LETHE_ONE_UDP_DEPLOY_ACTION',$null,'Process')
+if($udpActionHint){
+    if($Action -ne 'status' -or $udpActionHint -notmatch '^(udp-install|udp-remove|auto-install):([a-f0-9]{32})$'){exit 2}
+    if($Matches[2] -cne $JobId){exit 2}
+    $Action=$Matches[1]
+}
 . "$PSScriptRoot\Deploy-Core.ps1"
 . "$PSScriptRoot\Deploy-Diagnostics.ps1"
-if($JobId -notmatch '^[a-f0-9]{32}$'){exit 2}
 $jobFile=Join-Path $LetheData ('runtime\deploy-'+$JobId+'.json')
 $logFile=Join-Path $LetheData ('logs\deploy-'+$JobId+'.jsonl')
 $result=[ordered]@{jobId=$JobId;action=$Action;status='error';installed=$false;message='Операция не завершена.';configKey=(Get-DeployConfigKey);utc=[datetime]::UtcNow.ToString('o')}
@@ -33,18 +42,46 @@ try {
         $phase='передача файлов по SFTP'
         $transport.Upload([IO.File]::ReadAllBytes((Join-Path $LetheRoot 'server\deploy.py')),$stage+'/deploy.py')
         $transport.Upload([IO.File]::ReadAllBytes((Join-Path $LetheRoot 'server\removal.py')),$stage+'/removal.py')
+        $transport.Upload([IO.File]::ReadAllBytes((Join-Path $LetheRoot 'server\udp_sidecar.py')),$stage+'/udp_sidecar.py')
+        $transport.Upload([IO.File]::ReadAllBytes((Join-Path $LetheRoot 'server\firewall_manager.py')),$stage+'/firewall_manager.py')
+        if($Action -eq 'auto-install'){
+            $transport.Upload([IO.File]::ReadAllBytes((Join-Path $LetheRoot 'server\autodeploy.py')),$stage+'/autodeploy.py')
+        }
         $prefix=if($d.sshUser -eq 'root'){''}else{'sudo -n '}
-        if($Action -eq 'install'){
-            if(-not(Test-Path -LiteralPath $EncryptedProfilePath)){
+        if($Action -in @('install','auto-install')){
+            $newTcpProfile=-not(Test-Path -LiteralPath $EncryptedProfilePath)
+            if($newTcpProfile){
                 Save-ProxyUrl (New-ProxyUrl ([string]$c.vpsDomain)) ([string]$c.vpsDomain)
                 $result.configKey=Get-DeployConfigKey
             }
             $proxy=[Uri](Read-ProxyUrl ([string]$c.vpsDomain))
-            $parts=$proxy.UserInfo.Split(@(':'),2)
+            $parts=$proxy.UserInfo.Split([char[]]@(':'),2)
             $payload=[ordered]@{vpsDomain=[string]$c.vpsDomain;vpsIp=[string]$c.vpsIp;exitIp=[string]$c.exitIp;email=[string]$d.email;
                 vpnUser=[Uri]::UnescapeDataString($parts[0]);vpnPassword=[Uri]::UnescapeDataString($parts[1])}
+            if($Action -eq 'auto-install'){
+                $udpPort=if($null -ne $c.udpPort){[int]$c.udpPort}else{443}
+                if($udpPort -notin @(443,8443)){throw 'UDP-порт должен быть 443 или 8443.'}
+                $udp=New-UdpProfile ([string]$c.vpsDomain) $udpPort
+                $result.configKey=Get-DeployConfigKey
+                $payload['udpPort']=$udpPort
+                $payload['udpPassword']=[string]$udp.password
+                $payload['tcpProfileCreated']=[bool]$newTcpProfile
+                $udp=$null
+            }
             # The plaintext exists only in memory and inside the restricted remote staging directory.
             $transport.Upload([Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Compress)),$stage+'/request.json')
+        }
+        if($Action -eq 'udp-install'){
+            $udpPort=if($null -ne $c.udpPort){[int]$c.udpPort}else{443}
+            if($udpPort -notin @(443,8443)){throw 'UDP-порт должен быть 443 или 8443.'}
+            $udp=New-UdpProfile ([string]$c.vpsDomain) $udpPort
+            $result.configKey=Get-DeployConfigKey
+            $payload=[ordered]@{
+                vpsDomain=[string]$c.vpsDomain;vpsIp=[string]$c.vpsIp;exitIp=[string]$c.exitIp;
+                udpPort=$udpPort;udpPassword=[string]$udp.password
+            }
+            $transport.Upload([Text.Encoding]::UTF8.GetBytes(($payload | ConvertTo-Json -Compress)),$stage+'/request.json')
+            $udp=$null;$payload=$null
         }
         if($Action -eq 'remove'){
             if($PlanToken -notmatch '^[a-f0-9]{64}$' -or $ConfirmDomain -notmatch '^[A-Za-z0-9.-]{1,253}$'){throw 'Нужно свежее подтверждение удаления сервера.'}
@@ -69,7 +106,7 @@ try {
     else{$result.message=Get-LetheDeployFailure $_ $phase}
 } finally {
     if($transport){
-        if($stage){try{[void]$transport.Execute(('rm -f -- '+$stage+'/request.json '+$stage+'/deploy.py '+$stage+'/removal.py '+$stage+'/run.sh; rm -rf -- '+$stage+'/__pycache__; rmdir -- '+$stage),20)}catch{}}
+        if($stage){try{[void]$transport.Execute(('rm -f -- '+$stage+'/request.json '+$stage+'/deploy.py '+$stage+'/removal.py '+$stage+'/udp_sidecar.py '+$stage+'/autodeploy.py '+$stage+'/firewall_manager.py '+$stage+'/run.sh; rm -rf -- '+$stage+'/__pycache__; rmdir -- '+$stage),20)}catch{}}
         $transport.Dispose()
     }
     if($locked){$mutex.ReleaseMutex()};$mutex.Dispose()

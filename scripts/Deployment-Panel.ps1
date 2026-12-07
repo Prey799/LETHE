@@ -1,21 +1,28 @@
 ﻿$script:deployProc=$null
 function Deploy-Form {
     if($script:actionProc){Msg 'Дождитесь завершения подключения или отключения.';return}
-    $d=New-Object Windows.Forms.Form;$d.Text='LETHE — Деплой';$d.ClientSize=[Drawing.Size]::new(760,636)
+    $d=New-Object Windows.Forms.Form;$d.Text='LETHE — Деплой';$d.ClientSize=[Drawing.Size]::new(760,650)
     $d.BackColor=$bg;$d.StartPosition='CenterParent';$d.FormBorderStyle='FixedDialog';$d.MaximizeBox=$false;$d.MinimizeBox=$false
+    Set-LetheDarkTitleBar $d
     $stateLabel=MkLabel 'Проверка сервера' 20 18 720 40 22 $teal $true;$d.Controls.Add($stateLabel)
     $summary=MkLabel 'Подключение к VPS по SSH…' 20 68 720 82 10 $muted;$d.Controls.Add($summary)
-    $card=[Lethe.RoundCard]::new();$card.Location=[Drawing.Point]::new(20,162);$card.Size=[Drawing.Size]::new(720,320);$d.Controls.Add($card)
+    $card=[Lethe.RoundCard]::new();$card.Location=[Drawing.Point]::new(20,162);$card.Size=[Drawing.Size]::new(720,288);$d.Controls.Add($card)
     $log=New-Object Windows.Forms.TextBox;$log.Multiline=$true;$log.ReadOnly=$true;$log.ScrollBars='Vertical';$log.BorderStyle='None'
-    $log.BackColor=$card.BackColor;$log.ForeColor=$white;$log.Location=[Drawing.Point]::new(14,14);$log.Size=[Drawing.Size]::new(692,292);$log.Font=[Drawing.Font]::new('Segoe UI',10);$card.Controls.Add($log)
-    $check=MkBtn 'ПРОВЕРИТЬ VPS' 20 500 216 44;$install=MkBtn 'УСТАНОВИТЬ СЕРВЕР' 252 500 238 44;$remove=MkBtn 'УДАЛИТЬ СЕРВЕР' 506 500 234 44 ([Drawing.Color]::FromArgb(129,57,70))
-    $close=MkBtn 'ЗАКРЫТЬ' 20 565 160 43;$d.CancelButton=$close;$install.Enabled=$false;$remove.Enabled=$false;$d.Controls.AddRange(@($check,$install,$remove,$close))
-    $d.Controls.Add((MkLabel 'Параметры задаются в «Настройках» главного окна. Для установки или удаления отключите LETHE. Удаление требует проверки состава и отдельного подтверждения.' 198 560 542 62 9 $muted))
+    $log.BackColor=$card.BackColor;$log.ForeColor=$white;$log.Location=[Drawing.Point]::new(14,14);$log.Size=[Drawing.Size]::new(692,260);$log.Font=[Drawing.Font]::new('Segoe UI',10);$card.Controls.Add($log)
+    $check=MkBtn 'ПРОВЕРИТЬ' 20 463 350 44
+    $install=MkBtn 'УСТАНОВИТЬ СЕРВЕР' 390 463 350 44 ([Drawing.Color]::FromArgb(22,121,113))
+    $remove=MkBtn 'УДАЛИТЬ СЕРВЕР' 20 522 350 44 ([Drawing.Color]::FromArgb(129,57,70))
+    $close=MkBtn 'ЗАКРЫТЬ МЕНЮ' 390 522 350 44
+    $d.CancelButton=$close;$install.Enabled=$false;$remove.Enabled=$false
+    $d.Controls.AddRange(@($check,$install,$remove,$close))
+    $d.Controls.Add((MkLabel 'Установка HTTPS/TCP и UDP/HTTP3 для чистого Debian/Ubuntu или обновление своего LETHE. DNS и внешний firewall VPS должны быть доступны.' 20 581 720 55 9 $muted))
     $tips=New-Object Windows.Forms.ToolTip;$tips.InitialDelay=300;$tips.AutoPopDelay=30000
-    $tips.SetToolTip($remove,'Сначала будет прочитан и показан состав установки. После ввода домена и подтверждения удалятся все компоненты распознанного проекта, включая его данные. SSH и другие программы VPS сохранятся.')
-    $ctx=@{jobId='';action='';status='unknown';lastCheck=$null;configKey='';lineCount=0;logPath='';plan=$null;planTime=$null;planKey='';removable=$false}
+    $tips.SetToolTip($install,'Проверит систему, установит HTTPS/TCP и UDP/HTTP3 и откроет свои входящие правила. Существующий TCP сохраняется.')
+    $tips.SetToolTip($remove,'Удаляет компоненты сервера с подтверждением: сначала UDP, если он установлен, затем HTTPS/TCP по проверенному плану.')
+    $ctx=@{jobId='';action='';status='unknown';lastCheck=$null;configKey='';lineCount=0;logPath='';plan=$null;planTime=$null;planKey='';removable=$false;udpInstalled=$false;udpRunning=$false;udpConflict=$false}
     function Confirm-Removal($plan) {
         $rd=New-Object Windows.Forms.Form;$rd.Text='Удаление сервера — подтверждение';$rd.ClientSize=[Drawing.Size]::new(728,622);$rd.BackColor=$bg;$rd.StartPosition='CenterParent';$rd.FormBorderStyle='FixedDialog';$rd.MaximizeBox=$false;$rd.MinimizeBox=$false
+        Set-LetheDarkTitleBar $rd
         $dep=Read-DeploySettings
         $rd.Controls.Add((MkLabel 'Полное удаление компонентов проекта' 20 16 688 36 19 $red $true))
         $rd.Controls.Add((MkLabel ('VPS: '+$dep.sshHost+':'+$dep.sshPort+'   •   Домен: '+$plan.domain) 20 62 688 30 10 $white $true))
@@ -35,30 +42,76 @@ function Deploy-Form {
     function Launch-Deploy([string]$action) {
         if($script:deployProc){return}
         try {
-            if($action -in @('install','remove','remove-plan') -and (Is-Active)){throw 'Отключите LETHE перед установкой или удалением сервера.'}
+            if($action -in @('remove','remove-plan','udp-remove','auto-install') -and (Is-Active)){throw 'Отключите LETHE перед установкой или удалением сервера.'}
             Assert-DeploySettings (Read-DeploySettings)
-            if($action -eq 'install' -and ($ctx.status -ne 'absent' -or $ctx.configKey -ne (Get-DeployConfigKey) -or ((Get-Date)-$ctx.lastCheck).TotalMinutes -gt 5)){throw 'Сначала выполните свежую проверку VPS.'}
+            if($action -eq 'auto-install' -and ($ctx.status -notin @('absent','installed') -or $ctx.udpConflict -or
+                    $ctx.configKey -ne (Get-DeployConfigKey) -or ((Get-Date)-$ctx.lastCheck).TotalMinutes -gt 5)){
+                throw 'Сначала проверьте VPS. Для автодеплоя нужен чистый сервер или установленный LETHE без конфликтов.'
+            }
             if($action -eq 'remove' -and (-not $ctx.plan -or $ctx.planKey -ne (Get-DeployConfigKey) -or ((Get-Date)-$ctx.planTime).TotalMinutes -gt 5)){throw 'План удаления устарел. Заново нажмите «Удалить сервер».'}
+            if($action -eq 'udp-remove' -and (-not $ctx.udpInstalled -or $ctx.configKey -ne (Get-DeployConfigKey) -or ((Get-Date)-$ctx.lastCheck).TotalMinutes -gt 5)){
+                throw 'Для удаления экспериментального UDP сначала проверьте VPS.'
+            }
             $ctx.jobId=[Guid]::NewGuid().ToString('N');$ctx.action=$action;$ctx.lineCount=0
             $ctx.logPath=Join-Path $LetheData ('logs\deploy-'+$ctx.jobId+'.jsonl')
-            $psi=New-Object Diagnostics.ProcessStartInfo;$psi.FileName=Join-Path $LetheRoot 'LETHE.exe';$psi.Arguments='--deploy '+$action+' '+$ctx.jobId
+            $psi=New-Object Diagnostics.ProcessStartInfo
+            $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.WorkingDirectory=$LetheRoot
+            # All deployments use the known working LETHE.exe CLR host and its assembly redirects.
+            # The existing executable accepts --deploy status, but has no native UDP action switch.
+            # A process-local, job-bound environment hint selects only the optional UDP worker action.
+            $psi.FileName=Join-Path $LetheRoot 'LETHE.exe'
+            if($action -in @('udp-remove','auto-install')){
+                $psi.Arguments='--deploy status '+$ctx.jobId
+                $psi.EnvironmentVariables['LETHE_ONE_UDP_DEPLOY_ACTION']=($action+':'+$ctx.jobId)
+            }else{
+                $psi.Arguments='--deploy '+$action+' '+$ctx.jobId
+            }
             if($action -eq 'remove'){
                 if($ctx.plan.planToken -notmatch '^[a-f0-9]{64}$' -or $ctx.plan.domain -notmatch '^[A-Za-z0-9.-]{1,253}$'){throw 'Некорректный план удаления.'}
                 $psi.Arguments+=' '+$ctx.plan.planToken+' '+$ctx.plan.domain
             }
-            $psi.UseShellExecute=$false;$psi.CreateNoWindow=$true;$psi.WorkingDirectory=$LetheRoot
             $script:deployProc=[Diagnostics.Process]::Start($psi)
-            $stateLabel.Text=switch($action){'install'{'Установка сервера…'}'remove-plan'{'Проверяю состав для удаления…'}'remove'{'Удаление сервера…'}default{'Проверяю VPS…'}}
+            $stateLabel.Text=switch($action){'remove-plan'{'Проверяю состав для удаления…'}'remove'{'Удаление сервера…'}'udp-remove'{'Удаление UDP…'}'auto-install'{'Устанавливаю HTTPS/TCP + UDP/HTTP3…'}default{'Проверяю VPS…'}}
             $stateLabel.ForeColor=$teal;$summary.Text='Этапы и результат появятся в журнале ниже.'
             $install.Enabled=$false;$remove.Enabled=$false;$check.Enabled=$false;$close.Enabled=$false
             $log.AppendText((Get-Date -Format 'HH:mm:ss')+' — '+$stateLabel.Text+[Environment]::NewLine)
         }catch{Msg $_.Exception.Message 'Деплой';$summary.Text=$_.Exception.Message}
     }
-    $check.Add_Click({Launch-Deploy 'status'});$install.Add_Click({Launch-Deploy 'install'});$remove.Add_Click({Launch-Deploy 'remove-plan'});$close.Add_Click({$d.Close()})
+    function Confirm-UdpRemoval {
+        $dep=Read-DeploySettings
+        $text="Удалить UDP/HTTP3 с VPS $($dep.sshHost)?`n`nБудут удалены UDP-службы LETHE, их файлы, доступы и выделенные правила. UDP-клиенты отключатся.`n`nПосле этого откроется отдельный план удаления HTTPS/TCP с подтверждением доменом. Если отменить его, UDP уже будет удалён, а HTTPS/TCP сохранится."
+        return [Windows.Forms.MessageBox]::Show($d,$text,'Удаление сервера — этап UDP','YesNo','Warning','Button2') -eq 'Yes'
+    }
+    function Request-ServerRemoval {
+        if($ctx.udpInstalled){
+            if(Confirm-UdpRemoval){Launch-Deploy 'udp-remove'}
+        }else{Launch-Deploy 'remove-plan'}
+    }
+    function Complete-UdpRemoval($result) {
+        if($result.status -ne 'udp_absent' -or $result.udpInstalled){
+            throw ('Удаление UDP не подтверждено. HTTPS/TCP сохранён. '+[string]$result.message)
+        }
+        $ctx.udpInstalled=$false;$ctx.udpRunning=$false
+        $ctx.configKey=[string]$result.configKey;$ctx.lastCheck=Get-Date
+        $stateLabel.Text='UDP удалён; проверяю HTTPS/TCP';$stateLabel.ForeColor=$teal
+        $summary.Text=[string]$result.message;$log.AppendText($summary.Text+[Environment]::NewLine)
+        if($ctx.removable){Launch-Deploy 'remove-plan'}
+        else{$stateLabel.Text='UDP удалён';$summary.Text+=' Нажмите «Проверить», чтобы проверить остальные компоненты.'}
+    }
+    function Review-RemovalPlan($plan) {
+        $ctx.plan=$plan;$ctx.planTime=Get-Date;$ctx.planKey=[string]$plan.configKey
+        $stateLabel.Text='Состав удаления проверен';$summary.Text=[string]$plan.message
+        if(Confirm-Removal $plan){Launch-Deploy 'remove'}
+        else{$stateLabel.Text='Удаление HTTPS/TCP отменено';$summary.Text='Команда удаления HTTPS/TCP не отправлена. Для нового плана нажмите «Удалить сервер».';$remove.Enabled=$true}
+    }
+    $check.Add_Click({Launch-Deploy 'status'})
+    $install.Add_Click({Launch-Deploy 'auto-install'})
+    $remove.Add_Click({Request-ServerRemoval})
+    $close.Add_Click({$d.Close()})
     $poll=New-Object Windows.Forms.Timer;$poll.Interval=500
     $poll.Add_Tick({
         if(-not $script:deployProc){
-            if($ctx.lastCheck -and ((Get-Date)-$ctx.lastCheck).TotalMinutes -gt 5){$install.Enabled=$false}
+            if($ctx.lastCheck -and ((Get-Date)-$ctx.lastCheck).TotalMinutes -gt 5){$install.Enabled=$false;$remove.Enabled=$false}
             return
         }
         try{
@@ -78,19 +131,38 @@ function Deploy-Form {
                 else{$stateLabel.Text='Ключ не подтверждён';$summary.Text='Соединение остановлено до проверки ключа VPS.'}
                 return
             }
-            if($r.status -eq 'removal_ready'){
-                $ctx.plan=$r;$ctx.planTime=Get-Date;$ctx.planKey=[string]$r.configKey
-                $stateLabel.Text='Состав удаления проверен';$summary.Text=[string]$r.message
-                if(Confirm-Removal $r){Launch-Deploy 'remove'}else{$stateLabel.Text='Удаление отменено';$summary.Text='Команда удаления не отправлена. Для нового плана нажмите «Удалить сервер».';$remove.Enabled=$true}
+            if($ctx.action -eq 'auto-install'){
+                if($r.status -ne 'auto_installed' -or -not $r.udpRunning -or -not $r.running){
+                    $stateLabel.Text='Автодеплой не завершён';$stateLabel.ForeColor=$red
+                    $summary.Text=[string]$r.message
+                    $log.AppendText($summary.Text+[Environment]::NewLine)
+                    $install.Enabled=$false
+                    return
+                }
+                $ctx.status='installed';$ctx.configKey=[string]$r.configKey;$ctx.lastCheck=Get-Date
+                $ctx.removable=[bool]$r.removable;$ctx.udpInstalled=$true;$ctx.udpRunning=$true;$ctx.udpConflict=$false
+                $stateLabel.Text='TCP + UDP установлены';$stateLabel.ForeColor=$teal
+                $summary.Text=[string]$r.message
+                $log.AppendText($summary.Text+[Environment]::NewLine)
+                $install.Enabled=-not (Is-Active);$remove.Enabled=($ctx.removable -or $ctx.udpInstalled) -and -not (Is-Active)
                 return
             }
+            # Continue only after the UDP worker independently confirms absence.
+            if($ctx.action -eq 'udp-remove'){Complete-UdpRemoval $r;return}
+            if($r.status -eq 'removal_ready'){Review-RemovalPlan $r;return}
             $ctx.status=[string]$r.status;$ctx.configKey=[string]$r.configKey;$ctx.lastCheck=Get-Date;$ctx.removable=[bool]$r.removable
+            $ctx.udpInstalled=[bool]$r.udpInstalled;$ctx.udpRunning=[bool]$r.udpRunning
+            $ctx.udpConflict=([string]$r.udpStatus -in @('udp_conflict','udp_unknown'))
             $summary.Text=[string]$r.message;$log.AppendText([string]$r.message+[Environment]::NewLine)
-            $remove.Enabled=$ctx.removable -and -not (Is-Active)
+            if($ctx.udpInstalled){$summary.Text+=' UDP '+$(if($ctx.udpRunning){'работает.'}else{'установлен, но служба остановлена.'})}
+            if($ctx.udpConflict){$summary.Text+=' Требуется ручная проверка UDP-службы.'}
+            $remove.Enabled=($ctx.removable -or $ctx.udpInstalled) -and -not $ctx.udpConflict -and -not (Is-Active)
+            $install.Enabled=($ctx.status -in @('installed','absent') -and -not $ctx.udpConflict -and
+                ($ctx.status -eq 'absent' -or [bool]$r.managed) -and -not (Is-Active))
             switch($r.status){
-                'installed'{$stateLabel.Text='Сервер установлен';$install.Enabled=$false;if($r.managed -and -not $r.running){$summary.Text+=' Служба остановлена.'}}
-                'absent'{$stateLabel.Text='Сервер не установлен';$install.Enabled=-not (Is-Active)}
-                'removed'{$stateLabel.Text='Сервер удалён';$stateLabel.ForeColor=$teal;$ctx.plan=$null;$install.Enabled=$false;$remove.Enabled=$false;$summary.Text+=' Для новой установки нажмите «Проверить VPS».'}
+                'installed'{$stateLabel.Text='Сервер установлен';if($r.managed -and -not $r.running){$summary.Text+=' Служба остановлена.'}}
+                'absent'{$stateLabel.Text='Сервер не установлен'}
+                'removed'{$stateLabel.Text='Сервер удалён';$stateLabel.ForeColor=$teal;$ctx.plan=$null;$install.Enabled=$false;$remove.Enabled=$false;$summary.Text+=' Для новой установки нажмите «Проверить».'}
                 'partial_removal'{$stateLabel.Text='Удаление не завершено';$stateLabel.ForeColor=[Drawing.Color]::Orange}
                 'conflict'{$stateLabel.Text='Требуется проверка';$stateLabel.ForeColor=[Drawing.Color]::Orange}
                 default{$stateLabel.Text='Операция не завершена';$stateLabel.ForeColor=$red;$install.Enabled=$false;$remove.Enabled=$false}

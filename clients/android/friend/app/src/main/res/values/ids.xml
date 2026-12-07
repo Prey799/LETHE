@@ -1,0 +1,9 @@
+<resources>
+    <item name="activation_panel" type="id" />
+    <item name="activation_code" type="id" />
+    <item name="activation_button" type="id" />
+    <item name="activation_message" type="id" />
+    <item name="connection_panel" type="id" />
+    <item name="connection_button" type="id" />
+    <item name="connection_state" type="id" />
+</resources>

@@ -1,0 +1,66 @@
+{
+  "caddy": "v2.11.7",
+  "sing-box": "sing-box version 1.14.3",
+  "running_units": {
+    "https-tunnel-caddy.service": {
+      "active": "active",
+      "substate": "running",
+      "enablement": "enabled"
+    },
+    "https-tunnel-agent.service": {
+      "active": "active",
+      "substate": "running",
+      "enablement": "enabled"
+    },
+    "lethe-udp.service": {
+      "active": "active",
+      "substate": "running",
+      "enablement": "enabled"
+    },
+    "lethe-udp-egress.service": {
+      "active": "active",
+      "substate": "exited",
+      "enablement": "enabled"
+    },
+    "lethe-udp-cert.timer": {
+      "active": "active",
+      "substate": "waiting",
+      "enablement": "enabled"
+    },
+    "lethe-udp-cert.service": {
+      "active": "inactive",
+      "substate": "dead",
+      "enablement": "static"
+    },
+    "lethe-access.service": {
+      "active": "active",
+      "substate": "running",
+      "enablement": "enabled"
+    }
+  },
+  "transport": [
+    "hysteria2"
+  ],
+  "live_release": "0.1.0-20261009T191518866238Z",
+  "checked_at_utc": "2026-12-07T08:10:22.056255+00:00",
+  "format": "LETHEAES1 / AES-256-GCM",
+  "archive": "LETHE-VPS-2026-12-07.tar.gz.aesgcm",
+  "archive_bytes": 65929421,
+  "payload_files": 126,
+  "all_content_files": 129,
+  "content_bytes": 164592844,
+  "all_tar_entries": 185,
+  "utc_complete": "2026-12-07T08:10:28.216532+00:00",
+  "component_sha256": {
+    "caddy": "dd37888d042504e4921069dcb12d4bf4695f1cc80952919312f0edeb04952960",
+    "https-tunnel-agent": "e3911414c7c746c150c37896109ada305792f5252373cabe6611ceb48a07f626",
+    "access_admin.py": "16a1ac2995ca8d0832483ea1d3ffece866e8d6217a3363919cb136647a97c191",
+    "access_core.py": "fbbce7c39156463d2af5527a9ed2af3cb33bb326f2d85c9c9f5e7bb57c1d05a1",
+    "access_http.py": "6a46e0b63ba3d5e7a411795b9130f0da14d650f426947db0dc8953a7748b2161",
+    "server_adapter.py": "66f8aa82d991fb757515da579dc26531f9dd1a0be8871f872dca354d4f08ec11",
+    "sing-box": "768d31fa7f68debc067bb4626539498a1e8751d36a7b99e1a54bee6a23815f93",
+    "udp_sidecar.py": "aa60fd1fa1e6273c0005520bede505ac95c460dda7d72b7e6609bca350c847bd"
+  },
+  "integrity": "AES-GCM tag, all file hashes, rootfs member ownership/mode/link target and restored SQLite PRAGMA integrity_check verified",
+  "archive_sha256": "ade7663727053ad68feec60bef92caa5698ee1e91b029b9c0919dd9ecfc5a670"
+}

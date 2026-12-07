@@ -2,11 +2,19 @@
 . "$PSScriptRoot\Profile.ps1"
 Require-Admin
 $c=Read-Settings
+# No changes to the proven HTTPS/TCP path: experimental UDP runs separately.
+if([string]$c.transportMode -eq 'udp-h3'){
+    & (Join-Path $PSScriptRoot 'Start-Udp-H3.ps1')
+    return
+}
 $p=Get-PhysicalGateway $c
 $proxyUrl=Read-ProxyUrl ([string]$c.vpsDomain)
 if (Test-Path -LiteralPath $StateFile) {
     $old=Read-State
-    if ($old -and -not $old.connected -and [int]$old.enginePid -eq 0 -and [int]$old.naivePid -eq 0) {
+    if (Test-LethePreviousBoot $old) {
+        Write-Host '[RECOVER] Clearing the session from the previous Windows boot.'
+        Cleanup-LETHE $old
+    } elseif ($old -and -not $old.connected -and [int]$old.enginePid -eq 0 -and [int]$old.naivePid -eq 0) {
         # Never recover automatically while the prior START process may still be running.
         $oldStarter=if ($old.PSObject.Properties['startProcessPid']) { [int]$old.startProcessPid } else { 0 }
         if ($oldStarter -le 0) { throw 'Old version has an unfinished START without owner PID. Click STOP in old LETHE before using this build.' }
@@ -55,7 +63,7 @@ $validation=Invoke-LetheProgram $SingBox ('check -c "'+$ConfigFile+'"') 20000
 if ($validation.ExitCode -ne 0) { throw 'sing-box rejected TUN config. Network unchanged.' }
 
 $s=[ordered]@{
-    version='0.7.2'; startedAt=(Get-Date).ToString('o'); vpsIp=[string]$c.vpsIp
+    version='0.7.4.3'; startedAt=(Get-Date).ToString('o'); vpsIp=[string]$c.vpsIp
     ifIndex=$p.Index; gateway=$p.Gateway; routeCreated=$false; enginePid=0; naivePid=0
     connected=$false; exitIp=''; guardianPid=0; guardianMode='native'; trafficApiPort=$trafficApiPort; stage='initialized'; stageSince=(Get-Date).ToUniversalTime().ToString('o'); startProcessPid=$PID
 }

@@ -1,0 +1,1 @@
+This encrypted debug-only profile is the synthetic test fixture from app/src/test/resources. It contains only synthetic test credentials, never the user's connection settings. Release assets come from app/src/main/assets separately.

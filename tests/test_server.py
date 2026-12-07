@@ -15,7 +15,7 @@ d = importlib.util.module_from_spec(spec); spec.loader.exec_module(d)
 
 class ServerTests(unittest.TestCase):
     def config(self):
-        return dict(vpsIp='89.208.96.163', exitIp='185.203.4.24', vpsDomain='vpn.example.net',
+        return dict(vpsIp='93.184.216.34', exitIp='1.1.1.1', vpsDomain='vpn.example.net',
                     email='admin@example.net', vpnUser='lethe', vpnPassword='A-long-unique-password-123!')
 
     def test_invalid_ip_never_reaches_installer(self):
@@ -40,7 +40,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(base64.b64decode(base64.b64decode(j['route'][0]['auth_credentials'][0])).decode(),'x:'+c['vpnPassword'])
 
     def test_snat_is_scoped_and_does_not_flush_firewall(self):
-        text=d.nft_config(987,'185.203.4.24')
+        text=d.nft_config(987,'1.1.1.1')
         self.assertIn('meta skuid 987 ct direction original',text)
         self.assertNotIn('flush',text);self.assertNotIn('hook input',text)
         with self.assertRaises(ValueError):d.nft_config(987,'1.2.3.4; flush ruleset')
@@ -62,7 +62,7 @@ class ServerTests(unittest.TestCase):
 
     def test_aaaa_is_rejected_for_this_ipv4_installer(self):
         import socket
-        entries=[(socket.AF_INET,socket.SOCK_STREAM,6,'',('89.208.96.163',443)),(socket.AF_INET6,socket.SOCK_STREAM,6,'',('2001:4860:4860::8888',443))]
+        entries=[(socket.AF_INET,socket.SOCK_STREAM,6,'',('93.184.216.34',443)),(socket.AF_INET6,socket.SOCK_STREAM,6,'',('2001:4860:4860::8888',443))]
         with patch.object(d.socket,'getaddrinfo',return_value=entries):
             with self.assertRaises(d.DeployError):d.network_check(self.config())
 
@@ -93,9 +93,9 @@ class ServerTests(unittest.TestCase):
                 self.assertNotIn(c['vpnPassword'], ' '.join(args))
                 self.assertIn('noproxy = ""',text)
                 self.assertIn('write-out = "\\nLETHE_CONNECT=%{http_connect}"',text)
-                return Mock(returncode=0,stdout=b'185.203.4.24\nLETHE_CONNECT=200')
+                return Mock(returncode=0,stdout=b'1.1.1.1\nLETHE_CONNECT=200')
             with patch.object(d,'run',side_effect=fake):
-                self.assertEqual(d.proxy_check(c,folder,True),(0,'185.203.4.24','200'))
+                self.assertEqual(d.proxy_check(c,folder,True),(0,'1.1.1.1','200'))
             self.assertFalse((folder/'probe-auth.cfg').exists())
 
     def test_wrong_download_hash_never_executes(self):
